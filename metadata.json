@@ -1,0 +1,10 @@
+{
+  "name": "Campus Security & CCTV Intrusion Tracking System",
+  "description": "Real-time college CCTV unauthorized intrusion detection, facial recognition with authorized database, personal VIP alert dashboard with suspect photo, automated multi-camera tracking handoff, and security staff dispatch.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
