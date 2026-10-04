@@ -145,3 +145,172 @@ export interface IntrusionIncident {
   telemetry?: TrackingTelemetry;
 }
 
+// ==========================================
+// CAMPUS SHIELD V2 EXTENDED SAFETY MODELS
+// ==========================================
+
+export type UserRole = "STUDENT" | "STAFF" | "SECURITY" | "ADMIN";
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  rollOrEmployeeId: string;
+  role: UserRole;
+  department: string;
+  email: string;
+  phone: string;
+  emergencyContact: {
+    name: string;
+    relation: string;
+    phone: string;
+  };
+  avatarUrl?: string;
+  notificationPreferences: {
+    email: boolean;
+    sms: boolean;
+    push: boolean;
+    urgentOnly: boolean;
+  };
+}
+
+export type SOSStatus =
+  | "SOS_ACTIVATED"
+  | "ALERT_SENT"
+  | "SECURITY_NOTIFIED"
+  | "RESPONSE_IN_PROGRESS"
+  | "RESOLVED";
+
+export interface SOSEmergency {
+  id: string;
+  userId: string;
+  userName: string;
+  userRole: string;
+  userPhone: string;
+  emergencyType: "DANGER / THREAT" | "MEDICAL" | "ACCIDENT" | "HARASSMENT" | "GENERAL_EMERGENCY";
+  location: {
+    name: string;
+    coordinates: { x: number; y: number };
+    accuracyMeters?: number;
+  };
+  timestamp: string;
+  status: SOSStatus;
+  assignedGuardId?: string;
+  assignedGuardName?: string;
+  notes: Array<{
+    author: string;
+    role: string;
+    text: string;
+    time: string;
+  }>;
+  resolvedAt?: string;
+  resolutionSummary?: string;
+}
+
+export type IncidentCategory =
+  | "Harassment"
+  | "Theft"
+  | "Medical Emergency"
+  | "Fire"
+  | "Accident"
+  | "Suspicious Activity"
+  | "Safety Hazard"
+  | "Other";
+
+export type IncidentSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+
+export type IncidentStatus =
+  | "REPORTED"
+  | "ACKNOWLEDGED"
+  | "INVESTIGATING"
+  | "ACTION_TAKEN"
+  | "RESOLVED";
+
+export interface IncidentTimelineStep {
+  status: IncidentStatus;
+  timestamp: string;
+  title: string;
+  description: string;
+  updatedBy: string;
+}
+
+export interface CampusIncident {
+  id: string;
+  title: string;
+  category: IncidentCategory;
+  description: string;
+  location: string;
+  campusCoordinates?: { x: number; y: number };
+  severity: IncidentSeverity;
+  reportedBy: {
+    id: string;
+    name: string;
+    isAnonymous: boolean;
+    role: string;
+    contact?: string;
+  };
+  timestamp: string;
+  evidencePhotos?: string[];
+  status: IncidentStatus;
+  assignedDepartment: string;
+  assignedOfficer?: string;
+  timeline: IncidentTimelineStep[];
+  investigationNotes?: Array<{
+    id: string;
+    author: string;
+    role: string;
+    text: string;
+    timestamp: string;
+  }>;
+  resolutionSummary?: string;
+  resolvedAt?: string;
+}
+
+export type SafetyAlertType =
+  | "EMERGENCY"
+  | "SAFETY_ANNOUNCEMENT"
+  | "MAINTENANCE"
+  | "WEATHER"
+  | "CAMPUS_CLOSURE";
+
+export interface SafetyAlert {
+  id: string;
+  title: string;
+  message: string;
+  type: SafetyAlertType;
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  scope: string;
+  issuedBy: string;
+  timestamp: string;
+  isActive: boolean;
+  actionRequired?: string;
+}
+
+export interface SafetyMapFeature {
+  id: string;
+  type:
+    | "SECURITY_OFFICE"
+    | "MEDICAL_CENTER"
+    | "FIRE_POINT"
+    | "SAFE_ZONE"
+    | "EMERGENCY_PHONE"
+    | "CCTV_TOWER";
+  name: string;
+  location: string;
+  coordinates: { x: number; y: number };
+  details: string;
+  contactNumber?: string;
+}
+
+export interface CampusNotification {
+  id: string;
+  category: "SOS" | "INCIDENT_UPDATE" | "SAFETY_ALERT" | "SECURITY_DISPATCH" | "SYSTEM";
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  linkTab?: string;
+  relatedId?: string;
+  severity?: "info" | "warning" | "urgent";
+}
+
+

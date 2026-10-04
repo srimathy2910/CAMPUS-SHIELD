@@ -1,0 +1,588 @@
+import React, { useState } from "react";
+import {
+  AlertTriangle,
+  Send,
+  Camera,
+  MapPin,
+  Clock,
+  CheckCircle2,
+  Shield,
+  User,
+  Upload,
+  EyeOff,
+  Search,
+  Filter,
+  ArrowRight,
+  Activity,
+  FileText,
+  AlertCircle,
+  HelpCircle,
+} from "lucide-react";
+import {
+  CampusIncident,
+  IncidentCategory,
+  IncidentSeverity,
+  IncidentStatus,
+  UserProfile,
+} from "../types";
+import { soundService } from "../services/audioAlarm";
+import { VerticalIncidentTimeline } from "./VerticalIncidentTimeline";
+
+interface IncidentReportingProps {
+  incidents: CampusIncident[];
+  currentUser: UserProfile;
+  onSubmitIncident: (data: {
+    title: string;
+    category: IncidentCategory;
+    description: string;
+    location: string;
+    severity: IncidentSeverity;
+    isAnonymous: boolean;
+    evidencePhotos: string[];
+    campusCoordinates: { x: number; y: number };
+  }) => void;
+  selectedIncidentId?: string | null;
+}
+
+export const IncidentReporting: React.FC<IncidentReportingProps> = ({
+  incidents,
+  currentUser,
+  onSubmitIncident,
+  selectedIncidentId: initialSelectedId,
+}) => {
+  const [activeSubTab, setActiveSubTab] = useState<"submit" | "track">("submit");
+  const [selectedIncident, setSelectedIncident] = useState<CampusIncident | null>(
+    initialSelectedId
+      ? incidents.find((i) => i.id === initialSelectedId) || incidents[0]
+      : incidents[0] || null
+  );
+
+  // Form state
+  const [category, setCategory] = useState<IncidentCategory>("Suspicious Activity");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [locationName, setLocationName] = useState("Science Quadrangle - Walkway");
+  const [severity, setSeverity] = useState<IncidentSeverity>("MEDIUM");
+  const [isAnonymous, setIsAnonymous] = useState(false);
+  const [evidencePhotos, setEvidencePhotos] = useState<string[]>([]);
+  const [submittedIncident, setSubmittedIncident] = useState<CampusIncident | null>(null);
+
+  // Search in tracker
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+
+  const categories: IncidentCategory[] = [
+    "Harassment",
+    "Theft",
+    "Medical Emergency",
+    "Fire",
+    "Accident",
+    "Suspicious Activity",
+    "Safety Hazard",
+    "Other",
+  ];
+
+  const campusLocations = [
+    { name: "Science Quadrangle - Walkway", x: 42, y: 55 },
+    { name: "Main Gate Alpha - Checkpoint", x: 18, y: 76 },
+    { name: "Central Library - 2nd Floor Corridor", x: 50, y: 72 },
+    { name: "North Perimeter Wall - Fence Line", x: 22, y: 24 },
+    { name: "Sports Arena - Pavilion & Bleachers", x: 82, y: 78 },
+    { name: "Engineering Block B - Robotics Lab", x: 45, y: 50 },
+    { name: "Student Hostels - Dining Quad", x: 70, y: 65 },
+    { name: "IT Server & Network Core", x: 68, y: 28 },
+  ];
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === "string") {
+          setEvidencePhotos((prev) => [...prev, reader.result as string]);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !description.trim()) return;
+
+    const locObj = campusLocations.find((l) => l.name === locationName) || {
+      name: locationName,
+      x: 50,
+      y: 50,
+    };
+
+    onSubmitIncident({
+      title,
+      category,
+      description,
+      location: locObj.name,
+      severity,
+      isAnonymous,
+      evidencePhotos,
+      campusCoordinates: { x: locObj.x, y: locObj.y },
+    });
+
+    soundService.playRadioChirp();
+
+    // Reset and show success screen
+    const generatedId = `INC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const newlyCreated: CampusIncident = {
+      id: generatedId,
+      title,
+      category,
+      description,
+      location: locObj.name,
+      severity,
+      reportedBy: {
+        id: currentUser.id,
+        name: isAnonymous ? "Anonymous User" : currentUser.name,
+        isAnonymous,
+        role: currentUser.role,
+      },
+      timestamp: `Today, ${nowTime}`,
+      status: "REPORTED",
+      assignedDepartment: "Campus Quick Response & Dispatch",
+      timeline: [
+        {
+          status: "REPORTED",
+          timestamp: nowTime,
+          title: "Incident Registered",
+          description: "Distress report received by Campus Shield Central.",
+          updatedBy: isAnonymous ? "Anonymous" : currentUser.name,
+        },
+      ],
+    };
+
+    setSubmittedIncident(newlyCreated);
+    setSelectedIncident(newlyCreated);
+    setTitle("");
+    setDescription("");
+    setEvidencePhotos([]);
+  };
+
+  // Timeline step order
+  const timelineSteps: Array<{ status: IncidentStatus; label: string }> = [
+    { status: "REPORTED", label: "REPORTED" },
+    { status: "ACKNOWLEDGED", label: "ACKNOWLEDGED" },
+    { status: "INVESTIGATING", label: "INVESTIGATING" },
+    { status: "ACTION_TAKEN", label: "ACTION TAKEN" },
+    { status: "RESOLVED", label: "RESOLVED" },
+  ];
+
+  const getTimelineStepIndex = (st: IncidentStatus) => {
+    return timelineSteps.findIndex((s) => s.status === st);
+  };
+
+  const filteredIncidents = incidents.filter((inc) => {
+    const matchesSearch =
+      inc.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      inc.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      inc.location.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesStatus = statusFilter === "ALL" || inc.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  return (
+    <div className="space-y-6">
+      {/* Tab Switcher Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-xl">
+        <div>
+          <h2 className="text-xl font-bold text-white font-mono flex items-center gap-2">
+            <AlertTriangle className="w-5 h-5 text-amber-400" />
+            <span>INCIDENT REPORTING & STATUS TRACKING</span>
+          </h2>
+          <p className="text-xs text-slate-400 font-sans mt-0.5">
+            Submit confidential safety reports or monitor the investigative timeline of existing cases.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800 self-stretch sm:self-auto">
+          <button
+            id="subtab-report"
+            onClick={() => {
+              setActiveSubTab("submit");
+              setSubmittedIncident(null);
+            }}
+            className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all ${
+              activeSubTab === "submit"
+                ? "bg-amber-600 text-white shadow-md shadow-amber-950"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Submit New Report
+          </button>
+          <button
+            id="subtab-track"
+            onClick={() => setActiveSubTab("track")}
+            className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all ${
+              activeSubTab === "track"
+                ? "bg-indigo-600 text-white shadow-md shadow-indigo-950"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Track Reports ({incidents.length})
+          </button>
+        </div>
+      </div>
+
+      {/* Mode 1: Submit Form */}
+      {activeSubTab === "submit" && (
+        <>
+          {submittedIncident ? (
+            /* Post-submission Success Summary Screen */
+            <div className="bg-slate-900 border-2 border-emerald-600/80 rounded-2xl p-6 sm:p-8 shadow-2xl text-center space-y-6 animate-in zoom-in-95">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+
+              <div className="space-y-2 max-w-md mx-auto">
+                <span className="text-xs font-mono text-emerald-400 font-bold uppercase tracking-wider">
+                  REPORT LOGGED SUCCESSFULLY
+                </span>
+                <h3 className="text-2xl font-bold text-white font-mono">
+                  Incident ID: #{submittedIncident.id}
+                </h3>
+                <p className="text-xs text-slate-300 font-sans">
+                  Your safety report has been encrypted, logged into the campus incident registry, and queued for patrol verification.
+                </p>
+              </div>
+
+              {/* Summary Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl mx-auto text-left text-xs font-mono">
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-500 block">SUBMITTED TIME</span>
+                  <span className="text-slate-200 font-bold">{submittedIncident.timestamp}</span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-500 block">CURRENT STATUS</span>
+                  <span className="text-amber-400 font-bold">{submittedIncident.status}</span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-500 block">ASSIGNED UNIT</span>
+                  <span className="text-indigo-300 font-bold truncate block">
+                    {submittedIncident.assignedDepartment}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-500 block">SEVERITY LEVEL</span>
+                  <span className="text-rose-400 font-bold">{submittedIncident.severity}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-center gap-3 pt-4">
+                <button
+                  onClick={() => {
+                    setActiveSubTab("track");
+                    setSelectedIncident(submittedIncident);
+                  }}
+                  className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-mono font-bold text-xs transition-all shadow-md"
+                >
+                  Track This Incident Timeline →
+                </button>
+                <button
+                  onClick={() => setSubmittedIncident(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-xs transition-all"
+                >
+                  Submit Another
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* Submission Form */
+            <form onSubmit={handleSubmit} className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
+              {/* Category Picker */}
+              <div className="space-y-2">
+                <label className="text-xs font-mono font-bold text-slate-300 block">
+                  INCIDENT CATEGORY:
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategory(cat)}
+                      className={`p-3 rounded-xl text-xs font-mono font-bold text-left border transition-all ${
+                        category === cat
+                          ? "bg-amber-600 text-white border-amber-400 shadow-md shadow-amber-950/60"
+                          : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Title & Description */}
+              <div className="space-y-4">
+                <div>
+                  <label className="text-xs font-mono font-bold text-slate-300 block mb-1">
+                    INCIDENT TITLE / BRIEF HEADLINE:
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Unidentified individual attempting to climb gate, or Missing laboratory multimeter"
+                    className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 font-sans"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-mono font-bold text-slate-300 block mb-1">
+                    DETAILED DESCRIPTION OF WHAT HAPPENED:
+                  </label>
+                  <textarea
+                    required
+                    rows={4}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Provide specific details: visual appearance, direction of movement, clothing, involved individuals, or hazards observed..."
+                    className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 font-sans"
+                  />
+                </div>
+              </div>
+
+              {/* Location & Severity Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-mono font-bold text-slate-300 block mb-1">
+                    CAMPUS LOCATION:
+                  </label>
+                  <select
+                    value={locationName}
+                    onChange={(e) => setLocationName(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                  >
+                    {campusLocations.map((loc) => (
+                      <option key={loc.name} value={loc.name}>
+                        {loc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-mono font-bold text-slate-300 block mb-1">
+                    ESTIMATED SEVERITY:
+                  </label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {(["LOW", "MEDIUM", "HIGH", "CRITICAL"] as IncidentSeverity[]).map((sev) => (
+                      <button
+                        key={sev}
+                        type="button"
+                        onClick={() => setSeverity(sev)}
+                        className={`p-2 rounded-xl text-xs font-mono font-bold text-center border transition-all ${
+                          severity === sev
+                            ? sev === "CRITICAL"
+                              ? "bg-rose-600 text-white border-rose-400"
+                              : sev === "HIGH"
+                              ? "bg-orange-600 text-white border-orange-400"
+                              : sev === "MEDIUM"
+                              ? "bg-amber-600 text-white border-amber-400"
+                              : "bg-slate-700 text-white border-slate-500"
+                            : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
+                        }`}
+                      >
+                        {sev}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Optional Photo / Evidence & Anonymous Toggle */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800/80">
+                <div>
+                  <label className="text-xs font-mono font-bold text-slate-300 block mb-1">
+                    ATTACH PHOTO EVIDENCE (OPTIONAL):
+                  </label>
+                  <label className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-300 hover:border-slate-700 cursor-pointer">
+                    <Upload className="w-4 h-4 text-cyan-400" />
+                    <span>Upload Snapshot / Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  {evidencePhotos.length > 0 && (
+                    <div className="flex gap-2 mt-2">
+                      {evidencePhotos.map((p, idx) => (
+                        <img
+                          key={idx}
+                          src={p}
+                          alt="Evidence"
+                          className="w-12 h-12 object-cover rounded-lg border border-slate-700"
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800">
+                  <div>
+                    <span className="text-xs font-mono font-bold text-slate-200 block flex items-center gap-1.5">
+                      <EyeOff className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>ANONYMOUS REPORTING</span>
+                    </span>
+                    <p className="text-[11px] text-slate-400 font-sans">
+                      Hide personal identity from public logs
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={isAnonymous}
+                    onChange={(e) => setIsAnonymous(e.target.checked)}
+                    className="w-5 h-5 accent-indigo-600 rounded cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Submit Button */}
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-mono font-bold text-xs shadow-lg shadow-amber-950/50 flex items-center justify-center gap-2 cursor-pointer transition-all"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>TRANSMIT OFFICIAL INCIDENT REPORT</span>
+                </button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+
+      {/* Mode 2: Incident Status Tracking Timeline */}
+      {activeSubTab === "track" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left: Filterable List of Reports (5 Cols) */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+              {/* Search & Filter */}
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search Incident ID or location..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono"
+                  />
+                </div>
+
+                <div className="flex gap-1 overflow-x-auto pb-1 scrollbar-none text-[11px] font-mono">
+                  {["ALL", "REPORTED", "INVESTIGATING", "ACTION_TAKEN", "RESOLVED"].map((st) => (
+                    <button
+                      key={st}
+                      onClick={() => setStatusFilter(st)}
+                      className={`px-2.5 py-1 rounded-lg shrink-0 transition-all ${
+                        statusFilter === st
+                          ? "bg-indigo-600 text-white font-bold"
+                          : "bg-slate-950 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {st.replace("_", " ")}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Items List */}
+              <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
+                {filteredIncidents.map((inc) => (
+                  <div
+                    key={inc.id}
+                    onClick={() => setSelectedIncident(inc)}
+                    className={`p-3 rounded-xl border transition-all cursor-pointer space-y-1.5 ${
+                      selectedIncident?.id === inc.id
+                        ? "bg-indigo-950/60 border-indigo-500 shadow-md shadow-indigo-950"
+                        : "bg-slate-950/80 border-slate-800 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="font-bold text-slate-200">#{inc.id}</span>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                          inc.status === "RESOLVED"
+                            ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
+                            : inc.status === "INVESTIGATING"
+                            ? "bg-indigo-950 text-indigo-300 border border-indigo-800"
+                            : "bg-amber-950 text-amber-300 border border-amber-800"
+                        }`}
+                      >
+                        {inc.status.replace("_", " ")}
+                      </span>
+                    </div>
+
+                    <h4 className="text-xs font-semibold text-white line-clamp-1">{inc.title}</h4>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono">
+                      <span>{inc.category}</span>
+                      <span>{inc.timestamp}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Detailed Step-by-Step Status Timeline (7 Cols) */}
+          <div className="lg:col-span-7 space-y-4">
+            {selectedIncident ? (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
+                {/* Header Info */}
+                <div className="space-y-2 pb-4 border-b border-slate-800">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="text-xs font-mono font-bold text-indigo-400">
+                      INCIDENT CASE FILE #{selectedIncident.id}
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-950 text-slate-300 border border-slate-800">
+                      Logged by: {selectedIncident.reportedBy.name}
+                    </span>
+                  </div>
+
+                  <h3 className="text-base sm:text-lg font-bold text-white font-mono">
+                    {selectedIncident.title}
+                  </h3>
+
+                  <p className="text-xs text-slate-300 font-sans leading-relaxed">
+                    {selectedIncident.description}
+                  </p>
+
+                  <div className="flex items-center gap-4 text-xs font-mono text-slate-400 pt-1">
+                    <span className="flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>{selectedIncident.location}</span>
+                    </span>
+                    <span>Severity: <strong className="text-rose-400">{selectedIncident.severity}</strong></span>
+                  </div>
+                </div>
+
+                {/* Professional Vertical Status Timeline */}
+                <VerticalIncidentTimeline
+                  incident={selectedIncident}
+                  allowAdminActions={false}
+                />
+              </div>
+            ) : (
+              <div className="p-8 text-center bg-slate-900 border border-slate-800 rounded-2xl text-slate-400">
+                Select an incident on the left to inspect its timeline.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
