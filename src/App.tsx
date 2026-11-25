@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
+import { X } from "lucide-react";
 import { Header, NavigationTab } from "./components/Header";
+import { Sidebar } from "./components/Sidebar";
 import { CampusDashboard } from "./components/CampusDashboard";
 import { SOSSystem } from "./components/SOSSystem";
 import { IncidentReporting } from "./components/IncidentReporting";
@@ -27,7 +29,9 @@ import {
   initialSafetyAlerts,
   initialSafetyMapFeatures,
   initialNotifications,
+  initialAccessLogs,
   generateCCTVFrame,
+  generateAuthorizedAvatar,
 } from "./data/campusData";
 import {
   CCTVCamera,
@@ -47,12 +51,32 @@ import {
   IncidentCategory,
   IncidentSeverity,
   IncidentStatus,
+  AccessLogEntry,
+  IDVerificationResult,
 } from "./types";
 import { soundService } from "./services/audioAlarm";
 
+const ROLE_COLORS: Record<AuthorizedPerson["role"], string> = {
+  FACULTY: "#0284c7",
+  STUDENT: "#2563eb",
+  ADMIN_STAFF: "#059669",
+  SECURITY: "#e11d48",
+  REGISTERED_VISITOR: "#0d9488",
+};
+
 export default function App() {
-  // Navigation & Role State
+  // Navigation, Theme & Role State
   const [activeTab, setActiveTab] = useState<NavigationTab>("overview");
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      const saved = localStorage.getItem("campus-shield-theme");
+      if (saved === "light" || saved === "dark") return saved;
+      return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
   const [userRole, setUserRole] = useState<UserRole>("STUDENT");
   const [userProfiles, setUserProfiles] = useState<Record<UserRole, UserProfile>>(initialUserProfiles);
   const currentUser = userProfiles[userRole];
@@ -63,11 +87,14 @@ export default function App() {
   const [safetyAlerts, setSafetyAlerts] = useState<SafetyAlert[]>(initialSafetyAlerts);
   const [safetyMapFeatures] = useState<SafetyMapFeature[]>(initialSafetyMapFeatures);
   const [notifications, setNotifications] = useState<CampusNotification[]>(initialNotifications);
+  const [accessLogs, setAccessLogs] = useState<AccessLogEntry[]>(initialAccessLogs);
 
-  // CCTV & Surveillance Hub (Preserved Working Engine)
+  // CCTV & Surveillance Hub
   const [cameras, setCameras] = useState<CCTVCamera[]>(initialCameras);
   const [securityStaff, setSecurityStaff] = useState<SecurityStaff[]>(initialSecurityStaff);
-  const [authorizedPersonnel, setAuthorizedPersonnel] = useState<AuthorizedPerson[]>(initialAuthorizedPersonnel);
+  const [authorizedPersonnel, setAuthorizedPersonnel] = useState<AuthorizedPerson[]>(
+    initialAuthorizedPersonnel
+  );
   const [incident, setIncident] = useState<IntrusionIncident | null>(initialIncident);
   const [activeCameraId, setActiveCameraId] = useState<string>("CAM-01");
 
@@ -76,124 +103,212 @@ export default function App() {
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isSOSModalOpen, setIsSOSModalOpen] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: "info" | "error" | "success" } | null>(
+    null
+  );
   const [selectedIncidentForTracker, setSelectedIncidentForTracker] = useState<string | null>(null);
 
-  // Initial sound chirp
+  // Sync light/dark theme class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    try {
+      localStorage.setItem("campus-shield-theme", theme);
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
+  // Close SOS modal on Escape key
+  useEffect(() => {
+    if (!isSOSModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsSOSModalOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isSOSModalOpen]);
+
+  // Initial audio chirp + Backend state hydration
   useEffect(() => {
     const timer = setTimeout(() => {
       soundService.playRadioChirp();
     }, 600);
+
+    const hydrateFromServer = async () => {
+      try {
+        const [incRes, sosRes, alertRes, notifRes, rosterRes, logsRes] = await Promise.all([
+          fetch("/api/incidents"),
+          fetch("/api/emergencies"),
+          fetch("/api/safety-alerts"),
+          fetch("/api/notifications"),
+          fetch("/api/authorized-personnel"),
+          fetch("/api/access-logs"),
+        ]);
+
+        if (incRes.ok) {
+          const d = await incRes.json();
+          if (Array.isArray(d.incidents)) setIncidents(d.incidents);
+        }
+        if (sosRes.ok) {
+          const d = await sosRes.json();
+          if (Array.isArray(d.emergencies)) setEmergencies(d.emergencies);
+        }
+        if (alertRes.ok) {
+          const d = await alertRes.json();
+          if (Array.isArray(d.alerts)) setSafetyAlerts(d.alerts);
+        }
+        if (notifRes.ok) {
+          const d = await notifRes.json();
+          if (Array.isArray(d.notifications)) setNotifications(d.notifications);
+        }
+        if (rosterRes.ok) {
+          const d = await rosterRes.json();
+          if (Array.isArray(d.personnel)) {
+            setAuthorizedPersonnel(
+              d.personnel.map((p: AuthorizedPerson) => ({
+                ...p,
+                photoUrl:
+                  p.photoUrl ||
+                  generateAuthorizedAvatar(
+                    p.name,
+                    p.role,
+                    p.department,
+                    ROLE_COLORS[p.role] || "#2563eb"
+                  ),
+              }))
+            );
+          }
+        }
+        if (logsRes.ok) {
+          const d = await logsRes.json();
+          if (Array.isArray(d.logs)) setAccessLogs(d.logs);
+        }
+      } catch {
+        // Keep seeded defaults cleanly when backend is unavailable in isolated unit tests
+      }
+    };
+
+    hydrateFromServer();
     return () => clearTimeout(timer);
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
+  const showToast = (message: string, type: "info" | "error" | "success" = "info") => {
+    setToast({ message, type });
     setTimeout(() => {
-      setToastMessage(null);
+      setToast((prev) => (prev?.message === message ? null : prev));
     }, 4500);
+  };
+
+  const navigateSafe = (tab: string) => {
+    const normalized = tab === "incidents" ? "incident_manager" : tab;
+    setActiveTab(normalized as NavigationTab);
   };
 
   // ==========================================
   // SOS EMERGENCY HANDLERS
   // ==========================================
-  const handleTriggerSOS = (data: {
+  const handleTriggerSOS = async (data: {
     emergencyType: "DANGER / THREAT" | "MEDICAL" | "ACCIDENT" | "HARASSMENT" | "GENERAL_EMERGENCY";
     locationName: string;
     coordinates: { x: number; y: number };
   }) => {
-    const newId = `SOS-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    try {
+      const response = await fetch("/api/emergencies/sos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: currentUser.id,
+          userName: currentUser.name,
+          userRole: currentUser.role,
+          userPhone: currentUser.phone,
+          emergencyType: data.emergencyType,
+          location: {
+            name: data.locationName,
+            coordinates: data.coordinates,
+            accuracyMeters: 4,
+          },
+        }),
+      });
 
-    const newSOS: SOSEmergency = {
-      id: newId,
-      userId: currentUser.id,
-      userName: currentUser.name,
-      userRole: currentUser.role,
-      userPhone: currentUser.phone,
-      emergencyType: data.emergencyType,
-      location: {
-        name: data.locationName,
-        coordinates: data.coordinates,
-        accuracyMeters: 4,
-      },
-      timestamp: nowTime,
-      status: "SOS_ACTIVATED",
-      assignedGuardName: "Officer Vikram Singh (Dispatched)",
-      notes: [
-        {
-          author: "CAMPUS SHIELD CORE",
-          role: "Emergency Sentry",
-          text: `SOS Activated by ${currentUser.name} at ${data.locationName}. Security units dispatched.`,
-          time: nowTime,
-        },
-      ],
-    };
+      const resData = await response.json();
+      if (!response.ok || !resData.emergency) {
+        throw new Error(resData.error || "Failed to dispatch SOS emergency.");
+      }
 
-    setEmergencies((prev) => [newSOS, ...prev]);
+      const createdSOS: SOSEmergency = resData.emergency;
+      setEmergencies((prev) => [createdSOS, ...prev]);
 
-    // Add urgent notification
-    setNotifications((prev) => [
-      {
-        id: `NOTIF-${Date.now().toString().slice(-4)}`,
-        category: "SOS",
-        title: `🚨 CRITICAL SOS ALERT #${newId}`,
-        message: `${currentUser.name} triggered SOS at ${data.locationName}. Intercept unit moving!`,
-        timestamp: nowTime,
-        read: false,
-        linkTab: "sos",
-        relatedId: newId,
-        severity: "urgent",
-      },
-      ...prev,
-    ]);
+      // Refresh notifications from backend or prepend
+      const notifRes = await fetch("/api/notifications").catch(() => null);
+      if (notifRes?.ok) {
+        const nd = await notifRes.json();
+        if (Array.isArray(nd.notifications)) setNotifications(nd.notifications);
+      }
 
-    soundService.playIntrusionSiren(3);
-    setActiveTab("sos");
-    setIsSOSModalOpen(false);
-    showToast(`EMERGENCY SOS #${newId} DISPATCHED! Control room & patrol units acknowledged.`);
+      soundService.playIntrusionSiren(3);
+      setActiveTab("sos");
+      setIsSOSModalOpen(false);
+      showToast(
+        `EMERGENCY SOS #${createdSOS.id} DISPATCHED! Control room & patrol units acknowledged.`,
+        "success"
+      );
+    } catch (err: any) {
+      showToast(err?.message || "Could not dispatch SOS request to server.", "error");
+    }
   };
 
-  const handleUpdateSOSStatus = (
+  const handleUpdateSOSStatus = async (
     sosId: string,
     newStatus: SOSStatus,
     noteText?: string,
     resolutionSummary?: string
   ) => {
-    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    try {
+      const response = await fetch(`/api/emergencies/${encodeURIComponent(sosId)}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: newStatus,
+          resolutionSummary,
+          note: noteText
+            ? {
+                author: currentUser.name,
+                role: currentUser.role,
+                text: noteText,
+              }
+            : undefined,
+        }),
+      });
 
-    setEmergencies((prev) =>
-      prev.map((sos) => {
-        if (sos.id === sosId) {
-          const updatedNotes = [...sos.notes];
-          if (noteText) {
-            updatedNotes.push({
-              author: currentUser.name,
-              role: currentUser.role,
-              text: noteText,
-              time: nowTime,
-            });
-          }
-          return {
-            ...sos,
-            status: newStatus,
-            notes: updatedNotes,
-            resolvedAt: newStatus === "RESOLVED" ? nowTime : sos.resolvedAt,
-            resolutionSummary: resolutionSummary || sos.resolutionSummary,
-          };
-        }
-        return sos;
-      })
-    );
+      const resData = await response.json();
+      if (!response.ok || !resData.emergency) {
+        throw new Error(resData.error || "Failed to update SOS status.");
+      }
 
-    soundService.playRadioChirp();
-    showToast(`SOS #${sosId} status updated to ${newStatus.replace(/_/g, " ")}.`);
+      setEmergencies((prev) =>
+        prev.map((sos) => (sos.id === sosId ? resData.emergency : sos))
+      );
+
+      soundService.playRadioChirp();
+      showToast(`SOS #${sosId} status updated to ${newStatus.replace(/_/g, " ")}.`, "success");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to update SOS status.", "error");
+    }
   };
 
   // ==========================================
   // INCIDENT REPORTING & MANAGEMENT HANDLERS
   // ==========================================
-  const handleSubmitIncident = (data: {
+  const handleSubmitIncident = async (data: {
     title: string;
     category: IncidentCategory;
     description: string;
@@ -202,64 +317,51 @@ export default function App() {
     isAnonymous: boolean;
     evidencePhotos: string[];
     campusCoordinates: { x: number; y: number };
-  }) => {
-    const newId = `INC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-    const newInc: CampusIncident = {
-      id: newId,
-      title: data.title,
-      category: data.category,
-      description: data.description,
-      location: data.location,
-      campusCoordinates: data.campusCoordinates,
-      severity: data.severity,
-      reportedBy: {
-        id: currentUser.id,
-        name: data.isAnonymous ? "Anonymous User" : currentUser.name,
+  }): Promise<CampusIncident> => {
+    const response = await fetch("/api/incidents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: data.title,
+        category: data.category,
+        description: data.description,
+        location: data.location,
+        severity: data.severity,
         isAnonymous: data.isAnonymous,
-        role: currentUser.role,
-        contact: data.isAnonymous ? undefined : currentUser.phone,
-      },
-      timestamp: `Today, ${nowTime}`,
-      evidencePhotos: data.evidencePhotos,
-      status: "REPORTED",
-      assignedDepartment: "Sector Bravo Patrol Team",
-      timeline: [
-        {
-          status: "REPORTED",
-          timestamp: nowTime,
-          title: "Incident Registered",
-          description: `Safety report submitted via Campus Shield. Reference #${newId}`,
-          updatedBy: data.isAnonymous ? "Anonymous User" : currentUser.name,
+        reportedBy: {
+          id: currentUser.id,
+          name: data.isAnonymous ? "Anonymous User" : currentUser.name,
+          isAnonymous: data.isAnonymous,
+          role: currentUser.role,
+          contact: data.isAnonymous ? undefined : currentUser.phone,
         },
-      ],
-      investigationNotes: [],
-    };
+        evidencePhotos: data.evidencePhotos,
+        campusCoordinates: data.campusCoordinates,
+      }),
+    });
 
-    setIncidents((prev) => [newInc, ...prev]);
+    const resData = await response.json();
+    if (!response.ok || !resData.incident) {
+      const msg = resData.error || "Failed to log incident report.";
+      showToast(msg, "error");
+      throw new Error(msg);
+    }
 
-    // Create notification
-    setNotifications((prev) => [
-      {
-        id: `NOTIF-${Date.now().toString().slice(-4)}`,
-        category: "INCIDENT_UPDATE",
-        title: `Incident #${newId} Logged`,
-        message: `${data.category}: ${data.title} reported at ${data.location}.`,
-        timestamp: nowTime,
-        read: false,
-        linkTab: "incidents",
-        relatedId: newId,
-        severity: data.severity === "CRITICAL" ? "urgent" : "info",
-      },
-      ...prev,
-    ]);
+    const createdIncident: CampusIncident = resData.incident;
+    setIncidents((prev) => [createdIncident, ...prev]);
+
+    const notifRes = await fetch("/api/notifications").catch(() => null);
+    if (notifRes?.ok) {
+      const nd = await notifRes.json();
+      if (Array.isArray(nd.notifications)) setNotifications(nd.notifications);
+    }
 
     soundService.playRadioChirp();
-    showToast(`Incident #${newId} logged successfully. Assigned to Sector Patrol.`);
+    showToast(`Incident #${createdIncident.id} logged successfully.`, "success");
+    return createdIncident;
   };
 
-  const handleUpdateIncident = (
+  const handleUpdateIncident = async (
     id: string,
     updates: {
       status?: IncidentStatus;
@@ -270,57 +372,33 @@ export default function App() {
       resolutionSummary?: string;
     }
   ) => {
-    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    try {
+      const response = await fetch(`/api/incidents/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
 
-    setIncidents((prev) =>
-      prev.map((inc) => {
-        if (inc.id === id) {
-          const newTimeline = [...inc.timeline];
-          if (updates.status && updates.status !== inc.status) {
-            newTimeline.push({
-              status: updates.status,
-              timestamp: nowTime,
-              title: `Status: ${updates.status.replace(/_/g, " ")}`,
-              description: `Case moved to ${updates.status.replace(/_/g, " ")} by ${currentUser.name}.`,
-              updatedBy: currentUser.name,
-            });
-          }
+      const resData = await response.json();
+      if (!response.ok || !resData.incident) {
+        throw new Error(resData.error || "Failed to update incident case.");
+      }
 
-          const newNotes = inc.investigationNotes ? [...inc.investigationNotes] : [];
-          if (updates.newNote) {
-            newNotes.push({
-              id: `NOTE-${Date.now().toString().slice(-4)}`,
-              author: updates.newNote.author,
-              role: updates.newNote.role,
-              text: updates.newNote.text,
-              timestamp: nowTime,
-            });
-          }
+      setIncidents((prev) =>
+        prev.map((inc) => (inc.id === id ? resData.incident : inc))
+      );
 
-          return {
-            ...inc,
-            status: updates.status || inc.status,
-            assignedOfficer: updates.assignedOfficer || inc.assignedOfficer,
-            assignedDepartment: updates.assignedDepartment || inc.assignedDepartment,
-            severity: updates.severity || inc.severity,
-            timeline: newTimeline,
-            investigationNotes: newNotes,
-            resolutionSummary: updates.resolutionSummary || inc.resolutionSummary,
-            resolvedAt: updates.status === "RESOLVED" ? nowTime : inc.resolvedAt,
-          };
-        }
-        return inc;
-      })
-    );
-
-    soundService.playRadioChirp();
-    showToast(`Case #${id} updated successfully.`);
+      soundService.playRadioChirp();
+      showToast(`Case #${id} updated successfully.`, "success");
+    } catch (err: any) {
+      showToast(err?.message || "Could not update incident.", "error");
+    }
   };
 
   // ==========================================
   // SAFETY ALERT BROADCAST HANDLER
   // ==========================================
-  const handleCreateSafetyAlert = (data: {
+  const handleCreateSafetyAlert = async (data: {
     title: string;
     message: string;
     type: SafetyAlertType;
@@ -328,52 +406,129 @@ export default function App() {
     scope: string;
     actionRequired?: string;
   }) => {
-    const newAlert: SafetyAlert = {
-      id: `ALT-${Date.now().toString().slice(-4)}`,
-      title: data.title,
-      message: data.message,
-      type: data.type,
-      severity: data.severity,
-      scope: data.scope,
-      issuedBy: `${currentUser.name} (${currentUser.role})`,
-      timestamp: "Just Now",
-      isActive: true,
-      actionRequired: data.actionRequired,
+    try {
+      const response = await fetch("/api/safety-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...data,
+          issuedBy: `${currentUser.name} (${currentUser.role})`,
+        }),
+      });
+      const resData = await response.json();
+      if (!response.ok || !resData.alert) {
+        throw new Error(resData.error || "Failed to broadcast safety alert.");
+      }
+
+      setSafetyAlerts((prev) => [resData.alert, ...prev]);
+
+      const notifRes = await fetch("/api/notifications").catch(() => null);
+      if (notifRes?.ok) {
+        const nd = await notifRes.json();
+        if (Array.isArray(nd.notifications)) setNotifications(nd.notifications);
+      }
+
+      soundService.playRadioChirp();
+      showToast("Campus safety alert broadcast transmitted across all sectors.", "success");
+    } catch (err: any) {
+      showToast(err?.message || "Safety alert broadcast failed.", "error");
+    }
+  };
+
+  // ==========================================
+  // AUTHORIZED ROSTER & ID VERIFICATION HANDLERS
+  // ==========================================
+  const handleAddAuthorizedPerson = async (
+    personInput: Omit<AuthorizedPerson, "id" | "biometricHash" | "registeredDate" | "status" | "allowedZones"> & {
+      allowedZones?: string[];
+    }
+  ): Promise<AuthorizedPerson> => {
+    const response = await fetch("/api/authorized-personnel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(personInput),
+    });
+    const resData = await response.json();
+    if (!response.ok || !resData.person) {
+      const errMsg = resData.error || "Failed to enroll individual.";
+      showToast(errMsg, "error");
+      throw new Error(errMsg);
+    }
+
+    const savedPerson: AuthorizedPerson = {
+      ...resData.person,
+      photoUrl:
+        resData.person.photoUrl ||
+        personInput.photoUrl ||
+        generateAuthorizedAvatar(
+          resData.person.name,
+          resData.person.role,
+          resData.person.department,
+          ROLE_COLORS[resData.person.role as AuthorizedPerson["role"]] || "#2563eb"
+        ),
     };
 
-    setSafetyAlerts((prev) => [newAlert, ...prev]);
-
-    setNotifications((prev) => [
-      {
-        id: `NOTIF-${Date.now().toString().slice(-4)}`,
-        category: "SAFETY_ALERT",
-        title: `Campus Safety Alert: ${data.title}`,
-        message: data.message,
-        timestamp: "Just Now",
-        read: false,
-        linkTab: "alerts",
-        relatedId: newAlert.id,
-        severity: data.severity === "CRITICAL" ? "urgent" : "info",
-      },
-      ...prev,
-    ]);
-
+    setAuthorizedPersonnel((prev) => [savedPerson, ...prev]);
     soundService.playRadioChirp();
-    showToast(`Campus safety alert broadcast transmitted across all sectors!`);
+    showToast(`Authorized individual "${savedPerson.name}" registered.`, "success");
+    return savedPerson;
+  };
+
+  const handleVerifyStudentId = async (payload: {
+    credentialId: string;
+    zone: string;
+    cameraId: string;
+    aiVerified?: boolean;
+    aiConfidence?: number | null;
+  }): Promise<IDVerificationResult> => {
+    const response = await fetch("/api/access-logs/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...payload,
+        method: payload.aiVerified ? "COMBINED" : "ID_CARD",
+      }),
+    });
+
+    const data = await response.json();
+    if (!response.ok || !data.log) {
+      const errMsg = data.error || "ID verification request failed.";
+      showToast(errMsg, "error");
+      throw new Error(errMsg);
+    }
+
+    setAccessLogs((prev) => [data.log, ...prev]);
+
+    if (data.outcome === "DENIED") {
+      soundService.playIntrusionSiren(1);
+      const notifRes = await fetch("/api/notifications").catch(() => null);
+      if (notifRes?.ok) {
+        const nd = await notifRes.json();
+        if (Array.isArray(nd.notifications)) setNotifications(nd.notifications);
+      }
+      showToast(`ACCESS DENIED: ${data.log.credentialId} at ${data.log.zone}`, "error");
+    } else {
+      soundService.playRadioChirp();
+      showToast(`ACCESS GRANTED: ${data.log.personName} cleared at ${data.log.zone}`, "success");
+    }
+
+    return data as IDVerificationResult;
   };
 
   // ==========================================
   // NOTIFICATION HANDLERS
   // ==========================================
-  const handleMarkNotificationRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+  const handleMarkNotificationRead = async (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    await fetch(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "PATCH" }).catch(
+      () => null
     );
   };
 
-  const handleMarkAllNotificationsRead = () => {
+  const handleMarkAllNotificationsRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    showToast("All notifications marked as read.");
+    await fetch("/api/notifications/read-all", { method: "POST" }).catch(() => null);
+    showToast("All notifications marked as read.", "success");
   };
 
   // ==========================================
@@ -381,7 +536,7 @@ export default function App() {
   // ==========================================
   const handleSwitchRole = (role: UserRole) => {
     setUserRole(role);
-    showToast(`Switched active user persona to: ${role} (${userProfiles[role].name})`);
+    showToast(`Switched active user persona to: ${role} (${userProfiles[role].name})`, "info");
   };
 
   const handleUpdatePreferences = (prefs: UserProfile["notificationPreferences"]) => {
@@ -392,7 +547,7 @@ export default function App() {
         notificationPreferences: prefs,
       },
     }));
-    showToast("Notification preferences updated.");
+    showToast("Notification preferences updated.", "success");
   };
 
   // ==========================================
@@ -400,12 +555,18 @@ export default function App() {
   // ==========================================
   const handleTriggerHandoffNext = () => {
     if (!incident) return;
-    const currentCam = cameras.find((c) => c.id === incident.target.currentCameraId) || incident.currentCamera;
+    const currentCam =
+      cameras.find((c) => c.id === incident.target.currentCameraId) || incident.currentCamera;
     const nextCamId = currentCam.connectedCameraIds[0] || "CAM-03";
     const nextCam = cameras.find((c) => c.id === nextCamId) || cameras[2];
 
     const newTime = new Date().toLocaleTimeString();
-    const newSnapshot = generateCCTVFrame(nextCam.id, nextCam.name, true, incident.trajectory.length + 1);
+    const newSnapshot = generateCCTVFrame(
+      nextCam.id,
+      nextCam.name,
+      true,
+      incident.trajectory.length + 1
+    );
 
     const totalDist = (incident.trajectory.length + 1) * 38;
     const headings = [48, 72, 115, 160, 210, 280, 330];
@@ -451,7 +612,7 @@ export default function App() {
       location: `${nextCam.name} (${nextCam.locationDescription})`,
       cameraId: nextCam.id,
       cameraName: nextCam.name,
-      content: `[AUTO-CAMERA TRACKING HANDOFF] Visual contact maintained! Suspect seamlessly switched to ${nextCam.name} (${nextCam.locationDescription}). Coordinates: X:${nextCam.mapCoordinates.x}% Y:${nextCam.mapCoordinates.y}%. All sector units converge.`,
+      content: `[AUTO-CAMERA TRACKING HANDOFF] Visual contact maintained. Subject moved to ${nextCam.name} (${nextCam.locationDescription}). Coordinates: X:${nextCam.mapCoordinates.x}% Y:${nextCam.mapCoordinates.y}%.`,
       photoUrl: newSnapshot,
       deliveredToCount: 6,
       status: "TRANSMITTED",
@@ -459,7 +620,7 @@ export default function App() {
         {
           author: "Officer Sarah (Bravo Sector)",
           role: "Patrol Guard",
-          text: `Visual lock acquired on camera ${nextCam.id}. Moving to flank suspect.`,
+          text: `Visual lock acquired on camera ${nextCam.id}. Moving to intercept.`,
           time: newTime,
         },
       ],
@@ -488,8 +649,16 @@ export default function App() {
           velocityMps: 1.4,
           distanceTraversedMeters: totalDist,
           proximityToCriticalPoints: [
-            { name: "Science Lab Robotics Hall", distanceMeters: Math.max(15, 65 - incident.trajectory.length * 10), risk: "ELEVATED" },
-            { name: "Central Server Room & Records", distanceMeters: Math.max(30, 140 - incident.trajectory.length * 15), risk: "CRITICAL" },
+            {
+              name: "Science Lab Robotics Hall",
+              distanceMeters: Math.max(15, 65 - incident.trajectory.length * 10),
+              risk: "ELEVATED",
+            },
+            {
+              name: "Central Server Room & Records",
+              distanceMeters: Math.max(30, 140 - incident.trajectory.length * 15),
+              risk: "CRITICAL",
+            },
             { name: "Student Dining Complex", distanceMeters: 210, risk: "LOW" },
           ],
           isTransitioningCamera: false,
@@ -499,23 +668,23 @@ export default function App() {
 
     setActiveCameraId(nextCam.id);
     soundService.playHandoffLockSound();
-    showToast(`Suspect followed by upcoming camera: ${nextCam.id} (${nextCam.name})`);
+    showToast(`Subject handed off to ${nextCam.id} (${nextCam.name})`, "info");
   };
 
-  const handleSimulateIntrusion = () => {
-    const targetCam = cameras[1];
+  const handleSimulateIntrusion = (targetCamera?: CCTVCamera) => {
+    const targetCam = targetCamera || cameras[1];
     const newTime = new Date().toLocaleTimeString();
     const newSnapshot = generateCCTVFrame(targetCam.id, targetCam.name, true, 2);
 
     const newTarget = {
       id: `UNK-TARGET-${Date.now().toString().slice(-4)}`,
-      codeName: "UNAUTHORIZED PERIMETER BREACHER",
+      codeName: "UNAUTHORIZED PERIMETER BREACHER (DRILL)",
       apparel: "Grey hooded pullover, dark utility cargo pants, athletic shoes",
-      physicalFeatures: "Estimated 5'9\", athletic build, attempting to avoid floodlights",
+      physicalFeatures: "Estimated 5'9\", athletic build, avoiding floodlights",
       accessories: "Carrying dark satchel / wire-cutters observed",
       posture: "Scaling perimeter fence line into academic quadrangle",
       threatLevel: "CRITICAL" as const,
-      unauthorizedReason: "Perimeter fence breach detected: scaling outer security wall into sports complex",
+      unauthorizedReason: `Intrusion drill on ${targetCam.name}: perimeter fence breach detected`,
       photoUrl: newSnapshot,
       firstDetectedTime: newTime,
       firstCameraId: targetCam.id,
@@ -550,7 +719,7 @@ export default function App() {
     setActiveCameraId(targetCam.id);
     setActiveTab("personal");
     soundService.playIntrusionSiren(3);
-    showToast("NEW INTRUSION ALERT: Suspect photo dispatched to Personal Dashboard!");
+    showToast("INTRUSION DRILL ACTIVE: Suspect alert dispatched to Chief Alert Console.", "info");
   };
 
   const handleIntrusionDetected = (payload: any) => {
@@ -561,12 +730,13 @@ export default function App() {
     const newTarget = {
       id: `UNK-LIVE-${Date.now().toString().slice(-4)}`,
       codeName: "UNAUTHORIZED VISITOR / TRESPASSER",
-      apparel: ai?.personDescription?.apparel || "Casual dark attire without campus identification lanyard",
-      physicalFeatures: ai?.personDescription?.features || "Target captured directly by CCTV camera lens",
-      accessories: ai?.personDescription?.accessories || "Bypassed electronic badge scanner",
-      posture: ai?.personDescription?.posture || "Approaching campus gateway without authentication",
+      apparel: ai?.personDescription?.apparel || "Casual attire without visible campus ID badge",
+      physicalFeatures: ai?.personDescription?.features || "Subject captured directly by CCTV camera lens",
+      accessories: ai?.personDescription?.accessories || "No visible RFID lanyard",
+      posture: ai?.personDescription?.posture || "Approaching campus gateway",
       threatLevel: (ai?.threatLevel as any) || "HIGH",
-      unauthorizedReason: ai?.reason || "No valid student/staff RFID badge visible; unauthorized entry flagged by AI CCTV lens",
+      unauthorizedReason:
+        ai?.reason || "No valid student/staff ID visible; flagged by Gemini Vision CCTV scanner",
       photoUrl: payload.photoUrl,
       firstDetectedTime: newTime,
       firstCameraId: cam.id,
@@ -600,7 +770,7 @@ export default function App() {
 
     setActiveCameraId(cam.id);
     setActiveTab("personal");
-    showToast("LIVE CCTV DETECTION: Person photo sent to your Personal Dashboard!");
+    showToast("LIVE CCTV SCAN COMPLETE: Subject report sent to Chief Alert Console.", "info");
   };
 
   const handleTriggerUnrecognizedAlert = (payload: any) => {
@@ -609,11 +779,11 @@ export default function App() {
 
     const newTarget = {
       id: `UNK-FACE-${Date.now().toString().slice(-4)}`,
-      codeName: "UNRECOGNIZED TRESPASSER",
-      apparel: "Dark casual windbreaker / unauthorized attire without valid college lanyard",
-      physicalFeatures: "Unrecognized facial structure (zero match in authorized student/staff database)",
-      accessories: "Carrying shoulder pack, no RFID card swiped",
-      posture: "Moving past camera turnstile without badge authentication",
+      codeName: "UNRECOGNIZED SUBJECT",
+      apparel: "Unverified visitor attire without college RFID lanyard",
+      physicalFeatures: "Unrecognized visual profile against authorized student/staff directory",
+      accessories: "No valid badge credential matched",
+      posture: "Moving past camera checkpoint without credential verification",
       threatLevel: payload.threatLevel,
       unauthorizedReason: payload.reason,
       photoUrl: payload.photoUrl,
@@ -654,230 +824,299 @@ export default function App() {
     setActiveCameraId(cam.id);
     setActiveTab("personal");
     soundService.playIntrusionSiren(3);
-    showToast("UNRECOGNIZED PERSON DETECTED: Alert & Photo dispatched to Personal Dashboard!");
+    showToast("UNRECOGNIZED SUBJECT ALERT: Alert dispatched to Chief Alert Console.", "error");
+  };
+
+  const handleSendBroadcast = async (msgText: string, recipientGroup: string) => {
+    try {
+      const response = await fetch("/api/broadcast-dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: msgText,
+          location: currentCam.name,
+          cameraId: currentCam.id,
+          recipientGroup,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Dispatch failed.");
+      }
+
+      const newMsg: DispatchMessage = {
+        id: data.dispatchId || `DSP-${Date.now()}`,
+        timestamp: data.timestamp || new Date().toLocaleTimeString(),
+        targetId: incident?.target.id || "GENERAL",
+        sender: `${currentUser.name} (${currentUser.role})`,
+        recipientGroup,
+        channel: "RADIO_BROADCAST",
+        location: currentCam.locationDescription,
+        cameraId: currentCam.id,
+        cameraName: currentCam.name,
+        content: msgText,
+        deliveredToCount: data.recipientsCount || 5,
+        status: "TRANSMITTED",
+      };
+
+      setIncident((prev) =>
+        prev ? { ...prev, dispatches: [newMsg, ...prev.dispatches] } : prev
+      );
+      soundService.playRadioChirp();
+      showToast(`Broadcast transmitted to ${recipientGroup}`, "success");
+    } catch (err: any) {
+      showToast(err?.message || "Radio dispatch failed.", "error");
+    }
   };
 
   const currentCam =
-    cameras.find((c) => c.id === (incident?.target.currentCameraId || activeCameraId)) || cameras[0];
+    cameras.find((c) => c.id === (incident?.target.currentCameraId || activeCameraId)) ||
+    cameras[0];
+
+  const unreadPersonalAlerts = incident && !incident.isAcknowledgedByPersonalDashboard ? 1 : 0;
+  const activeIntruderCount = incident && incident.target.status === "TRACKING_ACTIVE" ? 1 : 0;
+  const activeSOSCount = emergencies.filter((e) => e.status !== "RESOLVED").length;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-rose-500 selection:text-white font-['Plus_Jakarta_Sans',sans-serif] pb-24">
-      {/* System Header */}
-      <Header
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex selection:bg-blue-600 selection:text-white transition-colors duration-200">
+      {/* Persistent Grouped Navigation Sidebar */}
+      <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        unreadPersonalAlerts={incident && !incident.isAcknowledgedByPersonalDashboard ? 1 : 0}
-        activeIntruderCount={incident && incident.target.status === "TRACKING_ACTIVE" ? 1 : 0}
-        activeSOSCount={emergencies.filter((e) => e.status !== "RESOLVED").length}
-        unreadNotificationsCount={notifications.filter((n) => !n.read).length}
-        notifications={notifications}
-        onMarkNotificationRead={handleMarkNotificationRead}
-        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
-        currentUser={currentUser}
-        onOpenProfileModal={() => setIsProfileModalOpen(true)}
-        onOpenSOSModal={() => setIsSOSModalOpen(true)}
-        onSimulateIntrusion={handleSimulateIntrusion}
+        isOpenMobile={isSidebarOpen}
+        onCloseMobile={() => setIsSidebarOpen(false)}
+        activeSOSCount={activeSOSCount}
+        activeIntruderCount={activeIntruderCount}
+        unreadPersonalAlerts={unreadPersonalAlerts}
         onOpenWebcamTest={() => setIsWebcamModalOpen(true)}
-        isMuted={isMuted}
-        setIsMuted={setIsMuted}
-        hasActiveLockdown={Boolean(incident?.isLockdownActive)}
+        onSimulateIntrusion={() => handleSimulateIntrusion()}
       />
 
-      {/* Floating Intrusion Banner (if active) */}
-      {incident && (
-        <IntrusionAlertBanner
-          incident={incident}
-          currentCamera={currentCam}
-          onGoToPersonalDashboard={() => setActiveTab("personal")}
+      {/* Right Column: Top Header + Alert Banner + Main Viewport */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <Header
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          activeSOSCount={activeSOSCount}
+          unreadNotificationsCount={notifications.filter((n) => !n.read).length}
+          notifications={notifications}
+          onMarkNotificationRead={handleMarkNotificationRead}
+          onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+          currentUser={currentUser}
+          onOpenProfileModal={() => setIsProfileModalOpen(true)}
+          onOpenSOSModal={() => setIsSOSModalOpen(true)}
+          isMuted={isMuted}
+          setIsMuted={setIsMuted}
+          hasActiveLockdown={Boolean(incident?.isLockdownActive)}
         />
-      )}
 
-      {/* Main Content Viewport with Subsystem Fault Isolation */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <ErrorBoundary
-          key={activeTab}
-          sectionName={`Campus Shield (${activeTab.toUpperCase()})`}
-          fallbackTitle={`${activeTab.toUpperCase().replace(/_/g, " ")} Subsystem Offline`}
-          onReset={() => setActiveTab("overview")}
-        >
-          {/* 1. Overview Dashboard */}
-        {activeTab === "overview" && (
-          <CampusDashboard
-            incidents={incidents}
-            emergencies={emergencies}
-            alerts={safetyAlerts}
-            securityStaff={securityStaff}
-            currentUser={currentUser}
-            onNavigateTab={(tab) => setActiveTab(tab as NavigationTab)}
-            onOpenSOSModal={() => setIsSOSModalOpen(true)}
-            onSelectIncident={(inc) => {
-              setSelectedIncidentForTracker(inc.id);
-              setActiveTab("report_incident");
-            }}
-          />
-        )}
-
-        {/* 2. Emergency SOS Hub */}
-        {activeTab === "sos" && (
-          <SOSSystem
-            emergencies={emergencies}
-            currentUser={currentUser}
-            onTriggerSOS={handleTriggerSOS}
-            onUpdateSOSStatus={handleUpdateSOSStatus}
-          />
-        )}
-
-        {/* 3. Incident Reporting & Tracking */}
-        {activeTab === "report_incident" && (
-          <IncidentReporting
-            incidents={incidents}
-            currentUser={currentUser}
-            onSubmitIncident={handleSubmitIncident}
-            selectedIncidentId={selectedIncidentForTracker}
-          />
-        )}
-
-        {/* 4. Admin Incident Command */}
-        {activeTab === "incident_manager" && (
-          <AdminIncidentManager
-            incidents={incidents}
-            securityStaff={securityStaff}
-            onUpdateIncident={handleUpdateIncident}
-          />
-        )}
-
-        {/* 5. Interactive Campus Safety Map */}
-        {activeTab === "map" && (
-          <CampusSafetyMap
-            incidents={incidents}
-            emergencies={emergencies}
-            cameras={cameras}
-            mapFeatures={safetyMapFeatures}
-            onSelectCamera={(id) => {
-              setActiveCameraId(id);
-              setActiveTab("control_room");
-            }}
-            onSelectIncident={(inc) => {
-              setSelectedIncidentForTracker(inc.id);
-              setActiveTab("report_incident");
-            }}
-          />
-        )}
-
-        {/* 6. Campus Safety Alerts */}
-        {activeTab === "alerts" && (
-          <SafetyAlertSystem
-            alerts={safetyAlerts}
-            currentUser={currentUser}
-            onCreateAlert={handleCreateSafetyAlert}
-          />
-        )}
-
-        {/* 7. Analytics Dashboard */}
-        {activeTab === "analytics" && (
-          <AnalyticsDashboard
-            incidents={incidents}
-            emergencies={emergencies}
-          />
-        )}
-
-        {/* 8. Personal Alert Dashboard (Preserved) */}
-        {activeTab === "personal" && (
-          <PersonalDashboard
-            incident={incident}
-            cameras={cameras}
-            onAcknowledgeAlert={() => {
-              setIncident((prev) => (prev ? { ...prev, isAcknowledgedByPersonalDashboard: true } : null));
-              soundService.playRadioChirp();
-              showToast("Intrusion Alert Acknowledged by Personal Dashboard.");
-            }}
-            onTriggerLockdown={() => {
-              const newStatus = !incident?.isLockdownActive;
-              setIncident((prev) => (prev ? { ...prev, isLockdownActive: newStatus } : null));
-              soundService.playRadioChirp();
-              showToast(newStatus ? "CAMPUS GATES LOCKED" : "GATES UNLOCKED");
-            }}
-            onDispatchQuickResponse={(note) => {
-              soundService.playRadioChirp();
-              showToast("Emergency Dispatch transmitted to guards!");
-            }}
-            onTriggerCameraSiren={(camId) => {
-              soundService.playIntrusionSiren(3);
-              showToast(`Audible siren sounding on ${camId}`);
-            }}
-            onSelectCamera={(id) => {
-              setActiveCameraId(id);
-              setActiveTab("control_room");
-            }}
-            onSwitchToTracking={() => setActiveTab("tracking")}
-          />
-        )}
-
-        {/* 9. Control Room Grid (Preserved) */}
-        {activeTab === "control_room" && (
-          <ControlRoomGrid
-            cameras={cameras}
-            activeCameraId={activeCameraId}
-            onSelectCamera={(id) => setActiveCameraId(id)}
-            incident={incident}
-            onTriggerAlertForCamera={(cam) => {
-              setActiveCameraId(cam.id);
-              handleSimulateIntrusion();
-            }}
-            onTriggerHandoffNext={handleTriggerHandoffNext}
-            onOpenWebcamTest={() => setIsWebcamModalOpen(true)}
-          />
-        )}
-
-        {/* 10. Camera Tracking Handoff (Preserved) */}
-        {activeTab === "tracking" && (
-          <CameraHandoffTracker
-            cameras={cameras}
-            incident={incident}
-            onTriggerHandoffNext={handleTriggerHandoffNext}
-            onSelectCamera={(id) => {
-              setActiveCameraId(id);
-              setActiveTab("control_room");
-            }}
-          />
-        )}
-
-        {/* 11. Staff Dispatch Center (Preserved) */}
-        {activeTab === "dispatch" && (
-          <StaffDispatchCenter
-            dispatches={incident?.dispatches || []}
-            securityStaff={securityStaff}
+        {/* Floating Intrusion Banner */}
+        {incident && (
+          <IntrusionAlertBanner
             incident={incident}
             currentCamera={currentCam}
-            onSendBroadcast={(msg, grp) => {
-              soundService.playRadioChirp();
-              showToast(`Broadcast sent to ${grp}: ${msg}`);
-            }}
-            onDispatchOfficer={(id) => {
-              setSecurityStaff((prev) =>
-                prev.map((s) => (s.id === id ? { ...s, status: "INTERCEPTING" } : s))
-              );
-              soundService.playRadioChirp();
-              showToast("Officer dispatched!");
-            }}
+            onGoToPersonalDashboard={() => setActiveTab("personal")}
           />
         )}
 
-        {/* 12. Facial Recognition Hub (Preserved) */}
-        {activeTab === "face_recognition" && (
-          <FacialRecognitionHub
-            authorizedPersonnel={authorizedPersonnel}
-            onAddAuthorizedPerson={(person) => {
-              setAuthorizedPersonnel((prev) => [person, ...prev]);
-              showToast(`Authorized individual "${person.name}" registered.`);
-            }}
-            cameras={cameras}
-            onTriggerUnrecognizedAlert={handleTriggerUnrecognizedAlert}
-            onOpenWebcamTest={() => setIsWebcamModalOpen(true)}
-          />
-        )}
-        </ErrorBoundary>
-      </main>
+        {/* Main Content Viewport with Subsystem Fault Isolation */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-20">
+          <ErrorBoundary
+            key={activeTab}
+            sectionName={`Campus Shield (${activeTab.toUpperCase()})`}
+            fallbackTitle={`${activeTab.toUpperCase().replace(/_/g, " ")} Subsystem Offline`}
+            onReset={() => setActiveTab("overview")}
+          >
+            {/* 1. Overview Dashboard */}
+            {activeTab === "overview" && (
+              <CampusDashboard
+                incidents={incidents}
+                emergencies={emergencies}
+                alerts={safetyAlerts}
+                securityStaff={securityStaff}
+                currentUser={currentUser}
+                onNavigateTab={navigateSafe}
+                onOpenSOSModal={() => setIsSOSModalOpen(true)}
+                onSelectIncident={(inc) => {
+                  setSelectedIncidentForTracker(inc.id);
+                  setActiveTab("report_incident");
+                }}
+              />
+            )}
+
+            {/* 2. Emergency SOS Hub */}
+            {activeTab === "sos" && (
+              <SOSSystem
+                emergencies={emergencies}
+                currentUser={currentUser}
+                onTriggerSOS={handleTriggerSOS}
+                onUpdateSOSStatus={handleUpdateSOSStatus}
+              />
+            )}
+
+            {/* 3. Incident Reporting & Tracking */}
+            {activeTab === "report_incident" && (
+              <IncidentReporting
+                incidents={incidents}
+                currentUser={currentUser}
+                onSubmitIncident={handleSubmitIncident}
+                selectedIncidentId={selectedIncidentForTracker}
+              />
+            )}
+
+            {/* 4. Admin Incident Command */}
+            {activeTab === "incident_manager" && (
+              <AdminIncidentManager
+                incidents={incidents}
+                securityStaff={securityStaff}
+                onUpdateIncident={handleUpdateIncident}
+              />
+            )}
+
+            {/* 5. Interactive Campus Safety Map */}
+            {activeTab === "map" && (
+              <CampusSafetyMap
+                incidents={incidents}
+                emergencies={emergencies}
+                cameras={cameras}
+                mapFeatures={safetyMapFeatures}
+                onSelectCamera={(id) => {
+                  setActiveCameraId(id);
+                  setActiveTab("control_room");
+                }}
+                onSelectIncident={(inc) => {
+                  setSelectedIncidentForTracker(inc.id);
+                  setActiveTab("report_incident");
+                }}
+              />
+            )}
+
+            {/* 6. Campus Safety Alerts */}
+            {activeTab === "alerts" && (
+              <SafetyAlertSystem
+                alerts={safetyAlerts}
+                currentUser={currentUser}
+                onCreateAlert={handleCreateSafetyAlert}
+              />
+            )}
+
+            {/* 7. Analytics Dashboard */}
+            {activeTab === "analytics" && (
+              <AnalyticsDashboard
+                incidents={incidents}
+                emergencies={emergencies}
+                accessLogs={accessLogs}
+              />
+            )}
+
+            {/* 8. Personal Alert Dashboard */}
+            {activeTab === "personal" && (
+              <PersonalDashboard
+                incident={incident}
+                cameras={cameras}
+                onAcknowledgeAlert={() => {
+                  setIncident((prev) =>
+                    prev ? { ...prev, isAcknowledgedByPersonalDashboard: true } : null
+                  );
+                  soundService.playRadioChirp();
+                  showToast("Intrusion Alert Acknowledged by Chief Alert Console.", "success");
+                }}
+                onTriggerLockdown={() => {
+                  const newStatus = !incident?.isLockdownActive;
+                  setIncident((prev) =>
+                    prev ? { ...prev, isLockdownActive: newStatus } : null
+                  );
+                  soundService.playRadioChirp();
+                  showToast(
+                    newStatus ? "CAMPUS GATES LOCKED" : "GATES UNLOCKED",
+                    newStatus ? "error" : "success"
+                  );
+                }}
+                onDispatchQuickResponse={(note) => {
+                  handleSendBroadcast(
+                    note ||
+                      `Immediate intercept requested at ${currentCam.name} (${currentCam.locationDescription})`,
+                    "ALL_CAMPUS_GUARDS"
+                  );
+                }}
+                onTriggerCameraSiren={(camId) => {
+                  soundService.playIntrusionSiren(3);
+                  showToast(`Audible siren sounding on ${camId}`, "info");
+                }}
+                onSelectCamera={(id) => {
+                  setActiveCameraId(id);
+                  setActiveTab("control_room");
+                }}
+                onSwitchToTracking={() => setActiveTab("tracking")}
+              />
+            )}
+
+            {/* 9. Control Room Grid */}
+            {activeTab === "control_room" && (
+              <ControlRoomGrid
+                cameras={cameras}
+                activeCameraId={activeCameraId}
+                onSelectCamera={(id) => setActiveCameraId(id)}
+                incident={incident}
+                onTriggerAlertForCamera={(cam) => {
+                  setActiveCameraId(cam.id);
+                  handleSimulateIntrusion(cam);
+                }}
+                onTriggerHandoffNext={handleTriggerHandoffNext}
+                onOpenWebcamTest={() => setIsWebcamModalOpen(true)}
+              />
+            )}
+
+            {/* 10. Camera Tracking Handoff */}
+            {activeTab === "tracking" && (
+              <CameraHandoffTracker
+                cameras={cameras}
+                incident={incident}
+                onTriggerHandoffNext={handleTriggerHandoffNext}
+                onSelectCamera={(id) => {
+                  setActiveCameraId(id);
+                  setActiveTab("control_room");
+                }}
+              />
+            )}
+
+            {/* 11. Staff Dispatch Center */}
+            {activeTab === "dispatch" && (
+              <StaffDispatchCenter
+                dispatches={incident?.dispatches || []}
+                securityStaff={securityStaff}
+                incident={incident}
+                currentCamera={currentCam}
+                onSendBroadcast={handleSendBroadcast}
+                onDispatchOfficer={(id) => {
+                  setSecurityStaff((prev) =>
+                    prev.map((s) => (s.id === id ? { ...s, status: "INTERCEPTING" } : s))
+                  );
+                  soundService.playRadioChirp();
+                  showToast("Officer dispatched to active perimeter.", "success");
+                }}
+              />
+            )}
+
+            {/* 12. Facial Recognition, Student ID Verification & Access Log Hub */}
+            {activeTab === "face_recognition" && (
+              <FacialRecognitionHub
+                authorizedPersonnel={authorizedPersonnel}
+                onAddAuthorizedPerson={handleAddAuthorizedPerson}
+                cameras={cameras}
+                accessLogs={accessLogs}
+                onVerifyStudentId={handleVerifyStudentId}
+                onTriggerUnrecognizedAlert={handleTriggerUnrecognizedAlert}
+                onOpenWebcamTest={() => setIsWebcamModalOpen(true)}
+                onTriggerIntrusionDrill={() => handleSimulateIntrusion()}
+              />
+            )}
+          </ErrorBoundary>
+        </main>
+      </div>
 
       {/* User Profile & Role Switcher Modal */}
       <UserProfileModal
@@ -889,14 +1128,37 @@ export default function App() {
         onUpdatePreferences={handleUpdatePreferences}
       />
 
-      {/* SOS Activation Modal */}
+      {/* SOS Quick-Launch Overlay Modal */}
       {isSOSModalOpen && (
-        <SOSSystem
-          emergencies={emergencies}
-          currentUser={currentUser}
-          onTriggerSOS={handleTriggerSOS}
-          onUpdateSOSStatus={handleUpdateSOSStatus}
-        />
+        <div
+          onClick={() => setIsSOSModalOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-5xl max-h-[90vh] overflow-y-auto cs-scroll rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-2xl p-4 sm:p-6 relative"
+          >
+            <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-200 dark:border-slate-800">
+              <span className="text-xs font-mono font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider">
+                Quick SOS Emergency Dispatch Overlay
+              </span>
+              <button
+                id="btn-close-sos-modal"
+                onClick={() => setIsSOSModalOpen(false)}
+                aria-label="Close SOS modal"
+                className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <SOSSystem
+              emergencies={emergencies}
+              currentUser={currentUser}
+              onTriggerSOS={handleTriggerSOS}
+              onUpdateSOSStatus={handleUpdateSOSStatus}
+            />
+          </div>
+        </div>
       )}
 
       {/* Webcam CCTV Modal */}
@@ -907,10 +1169,26 @@ export default function App() {
       />
 
       {/* System Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-24 right-5 z-50 bg-slate-900 border border-slate-700 text-white text-xs font-mono px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2 animate-in slide-in-from-bottom-5">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-          <span>{toastMessage}</span>
+      {toast && (
+        <div
+          className={`fixed bottom-6 right-5 z-50 border text-xs font-mono px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 max-w-md ${
+            toast.type === "error"
+              ? "bg-rose-950 border-rose-700 text-rose-100"
+              : toast.type === "success"
+              ? "bg-emerald-950 border-emerald-700 text-emerald-100"
+              : "bg-slate-900 border-blue-700 text-white"
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              toast.type === "error"
+                ? "bg-rose-400"
+                : toast.type === "success"
+                ? "bg-emerald-400"
+                : "bg-blue-400"
+            }`}
+          />
+          <span>{toast.message}</span>
         </div>
       )}
     </div>

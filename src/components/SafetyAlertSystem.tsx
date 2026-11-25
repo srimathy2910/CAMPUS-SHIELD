@@ -8,7 +8,6 @@ import {
   ShieldAlert,
   Megaphone,
   CheckCircle2,
-  Calendar,
   XCircle,
   Radio,
 } from "lucide-react";
@@ -37,7 +36,7 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
   const [message, setMessage] = useState("");
   const [type, setType] = useState<SafetyAlertType>("EMERGENCY");
   const [severity, setSeverity] = useState<"LOW" | "MEDIUM" | "HIGH" | "CRITICAL">("HIGH");
-  const [scope, setScope] = useState("ALL_CAMPUS");
+  const [scope] = useState("ALL_CAMPUS");
   const [actionRequired, setActionRequired] = useState("");
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [filterType, setFilterType] = useState<string>("ALL");
@@ -49,8 +48,8 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
     if (!title.trim() || !message.trim()) return;
 
     onCreateAlert({
-      title,
-      message,
+      title: title.trim(),
+      message: message.trim(),
       type,
       severity,
       scope,
@@ -71,28 +70,28 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
   const getTypeIcon = (t: SafetyAlertType) => {
     switch (t) {
       case "WEATHER":
-        return <CloudLightning className="w-4 h-4 text-sky-400" />;
+        return <CloudLightning className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
       case "MAINTENANCE":
-        return <Wrench className="w-4 h-4 text-amber-400" />;
+        return <Wrench className="w-4 h-4 text-amber-600 dark:text-amber-400" />;
       case "EMERGENCY":
-        return <ShieldAlert className="w-4 h-4 text-rose-500" />;
+        return <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-500" />;
       case "CAMPUS_CLOSURE":
-        return <XCircle className="w-4 h-4 text-red-400" />;
+        return <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />;
       default:
-        return <Megaphone className="w-4 h-4 text-indigo-400" />;
+        return <Megaphone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />;
     }
   };
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-white font-mono flex items-center gap-2">
-            <Bell className="w-5 h-5 text-sky-400" />
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white font-mono flex items-center gap-2">
+            <Bell className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             <span>CAMPUS-WIDE SAFETY ALERT BROADCAST SYSTEM</span>
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5 font-sans">
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 font-sans">
             Official emergency bulletins, weather precautions, scheduled safety drills, and maintenance advisories.
           </p>
         </div>
@@ -100,7 +99,7 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
         {isAdminOrSecurity && (
           <button
             onClick={() => setIsBroadcasting(!isBroadcasting)}
-            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-mono font-bold text-xs shadow-lg shadow-sky-950 flex items-center gap-2 cursor-pointer transition-all"
+            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-emerald-600 hover:from-blue-700 hover:to-emerald-700 text-white font-mono font-bold text-xs shadow-sm flex items-center gap-2 cursor-pointer transition-all"
           >
             <Radio className="w-4 h-4" />
             <span>{isBroadcasting ? "Close Broadcast Tool" : "Broadcast New Alert"}</span>
@@ -112,27 +111,27 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
       {isBroadcasting && isAdminOrSecurity && (
         <form
           onSubmit={handleBroadcast}
-          className="bg-slate-900 border-2 border-sky-500/80 rounded-2xl p-6 shadow-2xl space-y-4 animate-in fade-in"
+          className="bg-white dark:bg-slate-900 border-2 border-blue-500 rounded-2xl p-6 shadow-md space-y-4"
         >
-          <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-            <span className="text-xs font-mono font-bold text-sky-400 flex items-center gap-1.5">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+            <span className="text-xs font-mono font-bold text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
               <Megaphone className="w-4 h-4" />
               <span>ADMINISTRATOR EMERGENCY BROADCAST CONSOLE</span>
             </span>
-            <span className="text-[10px] font-mono text-slate-400">
+            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
               Broadcaster: {currentUser.name} ({currentUser.role})
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
             <div>
-              <label className="text-[11px] text-slate-300 font-bold block mb-1">
+              <label className="text-[11px] text-slate-700 dark:text-slate-300 font-bold block mb-1">
                 ALERT CATEGORY:
               </label>
               <select
                 value={type}
                 onChange={(e) => setType(e.target.value as SafetyAlertType)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-sky-500"
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
               >
                 <option value="EMERGENCY">Emergency Alert</option>
                 <option value="SAFETY_ANNOUNCEMENT">Safety Announcement</option>
@@ -143,7 +142,7 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
             </div>
 
             <div>
-              <label className="text-[11px] text-slate-300 font-bold block mb-1">
+              <label className="text-[11px] text-slate-700 dark:text-slate-300 font-bold block mb-1">
                 SEVERITY LEVEL:
               </label>
               <select
@@ -151,9 +150,9 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
                 onChange={(e) =>
                   setSeverity(e.target.value as "LOW" | "MEDIUM" | "HIGH" | "CRITICAL")
                 }
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-sky-500"
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
               >
-                <option value="CRITICAL">CRITICAL (Red Banner & Siren)</option>
+                <option value="CRITICAL">CRITICAL (Urgent Banner)</option>
                 <option value="HIGH">HIGH (Urgent Advisory)</option>
                 <option value="MEDIUM">MEDIUM (Standard Notice)</option>
                 <option value="LOW">LOW (Informational)</option>
@@ -162,7 +161,7 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
           </div>
 
           <div>
-            <label className="text-[11px] font-mono text-slate-300 font-bold block mb-1">
+            <label className="text-[11px] font-mono text-slate-700 dark:text-slate-300 font-bold block mb-1">
               ALERT HEADLINE / TITLE:
             </label>
             <input
@@ -170,13 +169,13 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. FLASH FLOODING & GALE WARNING - RESTRICTED SKYWALKS ONLY"
-              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 font-mono"
+              placeholder="e.g. WEATHER ADVISORY - USE COVERED SKYWALKS"
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-blue-500 font-mono"
             />
           </div>
 
           <div>
-            <label className="text-[11px] font-mono text-slate-300 font-bold block mb-1">
+            <label className="text-[11px] font-mono text-slate-700 dark:text-slate-300 font-bold block mb-1">
               DETAILED ADVISORY MESSAGE:
             </label>
             <textarea
@@ -184,21 +183,21 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
               rows={3}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Provide clear precautions, safety corridors, instructions, and designated zones..."
-              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 font-sans"
+              placeholder="Provide clear precautions, safety corridors, and instructions..."
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-blue-500 font-sans"
             />
           </div>
 
           <div>
-            <label className="text-[11px] font-mono text-slate-300 font-bold block mb-1">
+            <label className="text-[11px] font-mono text-slate-700 dark:text-slate-300 font-bold block mb-1">
               ACTION REQUIRED (OPTIONAL):
             </label>
             <input
               type="text"
               value={actionRequired}
               onChange={(e) => setActionRequired(e.target.value)}
-              placeholder="e.g. Evacuate through Assembly Point 2; avoid outdoor basketball court."
-              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 font-sans"
+              placeholder="e.g. Proceed to Assembly Point 2; avoid outdoor courts."
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-blue-500 font-sans"
             />
           </div>
 
@@ -206,13 +205,13 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
             <button
               type="button"
               onClick={() => setIsBroadcasting(false)}
-              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-mono"
+              className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-mono cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-6 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-mono font-bold text-xs shadow-lg shadow-sky-950 flex items-center gap-1.5"
+              className="px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-mono font-bold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>TRANSMIT CAMPUS-WIDE ALERT</span>
@@ -227,10 +226,10 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
           <button
             key={t}
             onClick={() => setFilterType(t)}
-            className={`px-3 py-1.5 rounded-lg shrink-0 transition-all ${
+            className={`px-3 py-1.5 rounded-lg shrink-0 transition-colors cursor-pointer ${
               filterType === t
-                ? "bg-slate-800 text-white font-bold border border-slate-700"
-                : "bg-slate-950 text-slate-400 hover:text-white"
+                ? "bg-blue-600 text-white font-bold"
+                : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:border-blue-400"
             }`}
           >
             {t.replace(/_/g, " ")}
@@ -243,25 +242,17 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
         {filteredAlerts.map((alert) => (
           <div
             key={alert.id}
-            className={`p-5 rounded-2xl border transition-all shadow-xl space-y-3 ${
+            className={`p-5 rounded-2xl border transition-colors shadow-sm space-y-3 ${
               alert.severity === "CRITICAL"
-                ? "bg-rose-950/40 border-rose-600 text-rose-100"
+                ? "bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-700"
                 : alert.severity === "HIGH"
-                ? "bg-orange-950/30 border-orange-600 text-orange-100"
-                : alert.severity === "MEDIUM"
-                ? "bg-amber-950/20 border-amber-600/70 text-amber-100"
-                : "bg-slate-900 border-slate-800 text-slate-100"
+                ? "bg-amber-50 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700"
+                : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
             }`}
           >
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div
-                  className={`p-2 rounded-xl border ${
-                    alert.severity === "CRITICAL"
-                      ? "bg-rose-950 border-rose-500 text-rose-400"
-                      : "bg-slate-950 border-slate-800"
-                  }`}
-                >
+                <div className="p-2 rounded-xl border bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800">
                   {getTypeIcon(alert.type)}
                 </div>
                 <div>
@@ -271,43 +262,43 @@ export const SafetyAlertSystem: React.FC<SafetyAlertSystemProps> = ({
                         alert.severity === "CRITICAL"
                           ? "bg-rose-600 text-white"
                           : alert.severity === "HIGH"
-                          ? "bg-orange-600 text-white"
-                          : "bg-slate-800 text-slate-300"
+                          ? "bg-amber-600 text-white"
+                          : "bg-blue-600 text-white"
                       }`}
                     >
                       {alert.severity}
                     </span>
-                    <span className="text-[10px] font-mono text-slate-400">
+                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                       Scope: {alert.scope}
                     </span>
                   </div>
-                  <h3 className="text-sm sm:text-base font-bold text-white font-mono mt-0.5">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-mono mt-0.5">
                     {alert.title}
                   </h3>
                 </div>
               </div>
 
-              <div className="text-right text-[11px] font-mono text-slate-400 shrink-0 self-end sm:self-center">
+              <div className="text-right text-[11px] font-mono text-slate-500 dark:text-slate-400 shrink-0 self-end sm:self-center tabular-nums">
                 <span>{alert.timestamp}</span>
               </div>
             </div>
 
-            <p className="text-xs text-slate-300 font-sans leading-relaxed">
+            <p className="text-xs text-slate-700 dark:text-slate-300 font-sans leading-relaxed">
               {alert.message}
             </p>
 
             {alert.actionRequired && (
-              <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-amber-300 font-sans flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-amber-200 font-sans flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <span>
                   <strong>ACTION MANDATE:</strong> {alert.actionRequired}
                 </span>
               </div>
             )}
 
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 pt-1 border-t border-slate-800/60">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200/70 dark:border-slate-800/60">
               <span>ISSUED BY: {alert.issuedBy}</span>
-              <span className="text-emerald-400 flex items-center gap-1 font-bold">
+              <span className="text-emerald-700 dark:text-emerald-400 flex items-center gap-1 font-bold">
                 <CheckCircle2 className="w-3 h-3" />
                 <span>OFFICIALLY VERIFIED</span>
               </span>

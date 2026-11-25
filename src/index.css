@@ -1,1 +1,61 @@
 @import "tailwindcss";
+
+/* Enable class-based .dark toggling across all Tailwind v4 utilities */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --cs-bg-canvas: #f4f7fb;
+    --cs-bg-surface: #ffffff;
+    --cs-bg-subtle: #eef3f9;
+    --cs-border-hairline: #dce4f0;
+    --cs-text-primary: #0f172a;
+    --cs-text-secondary: #475569;
+    --cs-brand-blue: #1d4ed8;
+    --cs-accent-green: #15803d;
+  }
+
+  .dark {
+    --cs-bg-canvas: #08111e;
+    --cs-bg-surface: #0f1c2e;
+    --cs-bg-subtle: #15253b;
+    --cs-border-hairline: #1e324b;
+    --cs-text-primary: #f1f5f9;
+    --cs-text-secondary: #94a3b8;
+    --cs-brand-blue: #3b82f6;
+    --cs-accent-green: #22c55e;
+  }
+
+  body {
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    background-color: var(--cs-bg-canvas);
+    color: var(--cs-text-primary);
+  }
+}
+
+.font-display {
+  font-family: "Chakra Petch", "Plus Jakarta Sans", sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle horizontal/vertical scrollbar styling for logs & sidebars */
+.cs-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.cs-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cs-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+
+.cs-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(59, 130, 246, 0.6);
+}

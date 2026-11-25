@@ -313,4 +313,33 @@ export interface CampusNotification {
   severity?: "info" | "warning" | "urgent";
 }
 
+export type AccessMethod = "ID_CARD" | "AI_VISION" | "COMBINED";
+export type AccessOutcome = "GRANTED" | "DENIED";
+
+export interface AccessLogEntry {
+  id: string;
+  timestamp: string;
+  credentialId: string;
+  personName: string;
+  role: string;
+  department?: string;
+  zone: string;
+  cameraId: string;
+  method: AccessMethod;
+  outcome: AccessOutcome;
+  reason: string;
+  aiVerified?: boolean;
+  aiConfidence?: number | null;
+  photoUrl?: string;
+}
+
+export interface IDVerificationResult {
+  verified: boolean;
+  outcome: AccessOutcome;
+  person?: AuthorizedPerson;
+  reason: string;
+  log: AccessLogEntry;
+  alertTriggered?: boolean;
+}
+
 

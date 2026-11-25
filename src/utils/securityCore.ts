@@ -191,3 +191,149 @@ export function calculateIncidentMetrics(
     resolutionRatePercent,
   };
 }
+
+/**
+ * Deterministic verification of Student/Staff/Visitor ID credentials and zone clearance.
+ *
+ * WHY THIS IS NEEDED:
+ * Physical checkpoint gates must deterministically reject unknown, suspended, expired, or
+ * out-of-zone badges even if AI vision models are offline or skipped for routine card swipes.
+ */
+export function verifyStudentIdAccess(
+  roster: AuthorizedPerson[],
+  params: { credentialId: string; zone: string }
+): {
+  outcome: "GRANTED" | "DENIED";
+  person?: AuthorizedPerson;
+  reason: string;
+} {
+  const cleanId = params.credentialId.trim().toLowerCase();
+  const cleanZone = params.zone.trim();
+
+  if (!cleanId) {
+    return {
+      outcome: "DENIED",
+      reason: "Credential ID is required for checkpoint verification.",
+    };
+  }
+
+  if (!cleanZone) {
+    return {
+      outcome: "DENIED",
+      reason: "Target campus security zone must be specified.",
+    };
+  }
+
+  const person = roster.find(
+    (p) =>
+      p.rollOrEmployeeId.toLowerCase() === cleanId ||
+      p.id.toLowerCase() === cleanId
+  );
+
+  if (!person) {
+    return {
+      outcome: "DENIED",
+      reason: `Unrecognized credential "${params.credentialId.trim()}" — no matching active roster record.`,
+    };
+  }
+
+  if (person.status !== "ACTIVE") {
+    return {
+      outcome: "DENIED",
+      person,
+      reason: `Access denied: credential status is ${person.status}.`,
+    };
+  }
+
+  // Extract normalized zone prefix (e.g. "Zone C" from "Zone C: Executive Core")
+  const zonePrefix = cleanZone.split(":")[0].trim().toLowerCase();
+  const hasZoneAccess = person.allowedZones.some((allowed) => {
+    const allowedPrefix = allowed.split(":")[0].trim().toLowerCase();
+    return (
+      allowed.toLowerCase() === cleanZone.toLowerCase() ||
+      allowedPrefix === zonePrefix
+    );
+  });
+
+  if (!hasZoneAccess) {
+    return {
+      outcome: "DENIED",
+      person,
+      reason: `Zone clearance denied: ${person.name} (${person.accessClearance}) is not cleared for ${cleanZone}.`,
+    };
+  }
+
+  return {
+    outcome: "GRANTED",
+    person,
+    reason: `Credential ${person.rollOrEmployeeId} (${person.role}) verified and cleared for ${cleanZone}.`,
+  };
+}
+
+/**
+ * Parses a time string (ISO or "HH:MM AM/PM") into epoch minutes on a single reference day
+ * when computing intra-day resolution durations. Returns null if unparseable.
+ */
+function parseTimeMinutes(value?: string): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+
+  // ISO timestamp support
+  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+    const ms = Date.parse(trimmed);
+    return Number.isNaN(ms) ? null : Math.round(ms / 60000);
+  }
+
+  // Extract trailing "HH:MM AM/PM" or "HH:MM"
+  const match = trimmed.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i);
+  if (!match) return null;
+
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const meridiem = match[3]?.toUpperCase();
+
+  if (meridiem === "PM" && hours < 12) hours += 12;
+  if (meridiem === "AM" && hours === 12) hours = 0;
+
+  return hours * 60 + minutes;
+}
+
+/**
+ * Computes strictly real, non-fabricated analytics metrics from recorded incident and SOS timestamps.
+ */
+export function computeVerifiedAnalytics(
+  incidents: CampusIncident[],
+  emergencies: SOSEmergency[]
+) {
+  const base = calculateIncidentMetrics(incidents, emergencies);
+
+  const durations: number[] = [];
+  for (const inc of incidents) {
+    if (inc.status !== "RESOLVED") continue;
+    const reportedStep = inc.timeline.find((t) => t.status === "REPORTED");
+    const resolvedStep = inc.timeline.find((t) => t.status === "RESOLVED");
+    const startMin = parseTimeMinutes(reportedStep?.timestamp || inc.timestamp);
+    const endMin = parseTimeMinutes(resolvedStep?.timestamp || inc.resolvedAt);
+
+    if (startMin !== null && endMin !== null && endMin >= startMin && endMin - startMin < 1440) {
+      durations.push(endMin - startMin);
+    }
+  }
+
+  const avgResolutionMinutes =
+    durations.length > 0
+      ? Math.round((durations.reduce((sum, d) => sum + d, 0) / durations.length) * 10) / 10
+      : null;
+
+  const interceptedSOSCount = emergencies.filter(
+    (e) => e.status === "RESPONSE_IN_PROGRESS" || e.status === "RESOLVED"
+  ).length;
+
+  return {
+    ...base,
+    avgResolutionMinutes,
+    measuredResolutionSampleSize: durations.length,
+    interceptedSOSCount,
+  };
+}
+

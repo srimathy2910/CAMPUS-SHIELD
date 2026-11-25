@@ -5,6 +5,8 @@ import {
   getNextHandoffCamera,
   matchAuthorizedPerson,
   calculateIncidentMetrics,
+  verifyStudentIdAccess,
+  computeVerifiedAnalytics,
 } from "../src/utils/securityCore";
 import { CampusIncident, CCTVCamera, AuthorizedPerson, SOSEmergency } from "../src/types";
 
@@ -294,6 +296,125 @@ describe("Campus Shield - Incident Status Progression & Security Core", () => {
       const metrics = calculateIncidentMetrics([], []);
       expect(metrics.totalIncidents).toBe(0);
       expect(metrics.resolutionRatePercent).toBe(0);
+    });
+  });
+
+  describe("verifyStudentIdAccess() - Student ID & Zone Clearance Verification", () => {
+    const testRoster: AuthorizedPerson[] = [
+      {
+        id: "AUTH-001",
+        name: "Rohan Mehta",
+        rollOrEmployeeId: "STU-CS-2024-041",
+        role: "STUDENT",
+        department: "Computer Science & AI",
+        accessClearance: "Tier 3: Standard Academic Access",
+        biometricHash: "BIO-44102",
+        registeredDate: "2024-07-20",
+        status: "ACTIVE",
+        allowedZones: ["Zone A: Perimeter Entry", "Zone B: Academic Hub"],
+        photoUrl: "",
+      },
+      {
+        id: "AUTH-009",
+        name: "Karan Malhotra",
+        rollOrEmployeeId: "VIS-TMP-309",
+        role: "REGISTERED_VISITOR",
+        department: "External Vendor Audit",
+        accessClearance: "Tier 4: Expired Temporary Badge",
+        biometricHash: "BIO-88120",
+        registeredDate: "2025-11-12",
+        status: "EXPIRED",
+        allowedZones: ["Zone A: Perimeter Entry"],
+        photoUrl: "",
+      },
+    ];
+
+    it("grants access when active credential matches and target zone is permitted", () => {
+      const verdict = verifyStudentIdAccess(testRoster, {
+        credentialId: "STU-CS-2024-041",
+        zone: "Zone A: Perimeter Entry",
+      });
+      expect(verdict.outcome).toBe("GRANTED");
+      expect(verdict.person?.name).toBe("Rohan Mehta");
+    });
+
+    it("denies access when credential ID is unregistered", () => {
+      const verdict = verifyStudentIdAccess(testRoster, {
+        credentialId: "UNK-999",
+        zone: "Zone A: Perimeter Entry",
+      });
+      expect(verdict.outcome).toBe("DENIED");
+      expect(verdict.person).toBeUndefined();
+    });
+
+    it("denies access when badge status is EXPIRED", () => {
+      const verdict = verifyStudentIdAccess(testRoster, {
+        credentialId: "VIS-TMP-309",
+        zone: "Zone A: Perimeter Entry",
+      });
+      expect(verdict.outcome).toBe("DENIED");
+      expect(verdict.reason).toContain("EXPIRED");
+    });
+
+    it("denies access when active student enters an unauthorized executive zone", () => {
+      const verdict = verifyStudentIdAccess(testRoster, {
+        credentialId: "STU-CS-2024-041",
+        zone: "Zone C: Executive Core",
+      });
+      expect(verdict.outcome).toBe("DENIED");
+      expect(verdict.reason).toContain("Zone clearance denied");
+    });
+
+    it("rejects blank credential ID input safely", () => {
+      const verdict = verifyStudentIdAccess(testRoster, {
+        credentialId: "   ",
+        zone: "Zone A: Perimeter Entry",
+      });
+      expect(verdict.outcome).toBe("DENIED");
+      expect(verdict.reason).toContain("required");
+    });
+  });
+
+  describe("computeVerifiedAnalytics() - Verified Timestamp Metrics", () => {
+    it("computes exact average resolution minutes from real REPORTED -> RESOLVED timestamps", () => {
+      const resolvedIncident: CampusIncident = {
+        id: "INC-10",
+        title: "Door Alarm",
+        category: "Safety Hazard",
+        description: "Alarm triggered",
+        location: "Main Gate",
+        severity: "LOW",
+        reportedBy: { id: "1", name: "Guard", isAnonymous: false, role: "SECURITY" },
+        timestamp: "09:00 AM",
+        status: "RESOLVED",
+        assignedDepartment: "Security",
+        timeline: [
+          {
+            status: "REPORTED",
+            timestamp: "09:00 AM",
+            title: "Reported",
+            description: "Created",
+            updatedBy: "Guard",
+          },
+          {
+            status: "RESOLVED",
+            timestamp: "09:15 AM",
+            title: "Resolved",
+            description: "Cleared",
+            updatedBy: "Admin",
+          },
+        ],
+      };
+
+      const analytics = computeVerifiedAnalytics([resolvedIncident], []);
+      expect(analytics.avgResolutionMinutes).toBe(15);
+      expect(analytics.measuredResolutionSampleSize).toBe(1);
+    });
+
+    it("returns null avgResolutionMinutes instead of fabricated constants when no resolved timestamps exist", () => {
+      const analytics = computeVerifiedAnalytics([], []);
+      expect(analytics.avgResolutionMinutes).toBeNull();
+      expect(analytics.measuredResolutionSampleSize).toBe(0);
     });
   });
 });

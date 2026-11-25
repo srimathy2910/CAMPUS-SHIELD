@@ -2,20 +2,25 @@ import express from "express";
 import path from "path";
 import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
+import { verifyStudentIdAccess } from "./src/utils/securityCore";
+import type { AccessLogEntry, AuthorizedPerson } from "./src/types";
 
 dotenv.config();
 
-const app = express();
+export const app = express();
 const PORT = 3000;
 
 app.use(express.json({ limit: "25mb" }));
 
-// Lazy Gemini AI initialization
+// Lazy Gemini AI initialization with required AI Studio header
 let aiClient: GoogleGenAI | null = null;
 function getAI(): GoogleGenAI | null {
   if (!aiClient && process.env.GEMINI_API_KEY) {
-    aiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    aiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
   }
   return aiClient;
 }
@@ -439,7 +444,7 @@ const notifications: ServerNotification[] = [
     message: "Status changed to INVESTIGATING: Officer Vikram dispatched with CCTV lock.",
     timestamp: "09:22 AM",
     read: false,
-    linkTab: "incidents",
+    linkTab: "incident_manager",
     severity: "warning",
   },
   {
@@ -454,7 +459,55 @@ const notifications: ServerNotification[] = [
   },
 ];
 
-const authorizedRoster: ServerAuthorizedPerson[] = [
+const accessLogs: AccessLogEntry[] = [
+  {
+    id: "LOG-9001",
+    timestamp: "10:18 AM",
+    credentialId: "FAC-ENG-108",
+    personName: "Dr. Rajeshwari Sundaram",
+    role: "FACULTY",
+    department: "School of Engineering & Robotics",
+    zone: "Zone B: Academic Hub",
+    cameraId: "CAM-03",
+    method: "COMBINED",
+    outcome: "GRANTED",
+    reason: "Active faculty credential and zone clearance verified.",
+    aiVerified: true,
+    aiConfidence: 97.2,
+  },
+  {
+    id: "LOG-9002",
+    timestamp: "10:12 AM",
+    credentialId: "STU-CS-2024-041",
+    personName: "Rohan Mehta",
+    role: "STUDENT",
+    department: "Computer Science & AI",
+    zone: "Zone A: Perimeter Entry",
+    cameraId: "CAM-01",
+    method: "ID_CARD",
+    outcome: "GRANTED",
+    reason: "Valid Student ID badge verified at Main Gate Alpha turnstile.",
+    aiVerified: false,
+    aiConfidence: null,
+  },
+  {
+    id: "LOG-9003",
+    timestamp: "09:54 AM",
+    credentialId: "VIS-TMP-309",
+    personName: "Karan Malhotra",
+    role: "REGISTERED_VISITOR",
+    department: "External Vendor Audit (Pass Expired)",
+    zone: "Zone C: Executive Core",
+    cameraId: "CAM-05",
+    method: "ID_CARD",
+    outcome: "DENIED",
+    reason: "Access denied: credential status is EXPIRED.",
+    aiVerified: false,
+    aiConfidence: null,
+  },
+];
+
+const authorizedRoster: AuthorizedPerson[] = [
   {
     id: "AUTH-001",
     name: "Dr. Rajeshwari Sundaram",
@@ -546,6 +599,32 @@ const authorizedRoster: ServerAuthorizedPerson[] = [
     status: "ACTIVE",
     allowedZones: ["Zone A: Perimeter Entry", "Zone B: Academic Hub", "Zone C: Executive Core", "Zone D: Residential", "Zone E: Sports"],
   },
+  {
+    id: "AUTH-008",
+    name: "Dr. Marcus Vance",
+    rollOrEmployeeId: "VIS-LECT-551",
+    role: "REGISTERED_VISITOR",
+    department: "Visiting Professor / University of Oxford",
+    photoUrl: "",
+    accessClearance: "Tier 3: Temporary Pass (Library & Quad)",
+    biometricHash: "BIO-HASH-99218-MV-VIS",
+    registeredDate: "2026-09-15",
+    status: "ACTIVE",
+    allowedZones: ["Zone A: Perimeter Entry", "Zone B: Academic Hub"],
+  },
+  {
+    id: "AUTH-009",
+    name: "Karan Malhotra",
+    rollOrEmployeeId: "VIS-TMP-309",
+    role: "REGISTERED_VISITOR",
+    department: "External Vendor Audit (Pass Expired)",
+    photoUrl: "",
+    accessClearance: "Tier 3: Expired Day Pass",
+    biometricHash: "BIO-HASH-71204-KM-VIS",
+    registeredDate: "2026-08-01",
+    status: "EXPIRED",
+    allowedZones: ["Zone A: Perimeter Entry"],
+  },
 ];
 
 // ============================================================================
@@ -588,10 +667,13 @@ app.get("/api/incidents", (_req, res) => {
  */
 app.post("/api/incidents", (req, res) => {
   try {
-    const { title, category, description, location, severity, reportedBy, evidencePhotos, campusCoordinates } = req.body;
-    if (!title || !category || !description || !location) {
+    const { title, category, description, location, severity, reportedBy, evidencePhotos, campusCoordinates } = req.body || {};
+    if (!title?.trim() || !category?.trim() || !description?.trim() || !location?.trim()) {
       return res.status(400).json({ error: "Title, category, description, and location are required." });
     }
+
+    const allowedSeverities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+    const normalizedSeverity = severity && allowedSeverities.includes(severity) ? severity : "MEDIUM";
 
     const newId = `INC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -599,12 +681,12 @@ app.post("/api/incidents", (req, res) => {
 
     const newIncident: ServerIncident = {
       id: newId,
-      title,
-      category,
-      description,
-      location,
+      title: String(title).trim(),
+      category: String(category).trim(),
+      description: String(description).trim(),
+      location: String(location).trim(),
       campusCoordinates: campusCoordinates || { x: 50, y: 50 },
-      severity: severity || "MEDIUM",
+      severity: normalizedSeverity,
       reportedBy: reportedBy || {
         id: "ANON-USER",
         name: "Anonymous User",
@@ -612,7 +694,7 @@ app.post("/api/incidents", (req, res) => {
         role: "STUDENT",
       },
       timestamp: `${todayStr} ${nowStr}`,
-      evidencePhotos: evidencePhotos || [],
+      evidencePhotos: Array.isArray(evidencePhotos) ? evidencePhotos : [],
       status: "REPORTED",
       assignedDepartment: "Central Campus Dispatch",
       timeline: [
@@ -629,17 +711,17 @@ app.post("/api/incidents", (req, res) => {
 
     campusIncidents.unshift(newIncident);
 
-    // Create system notification
+    // Create system notification pointing to valid incident_manager tab
     notifications.unshift({
       id: `NOTIF-${Date.now().toString().slice(-4)}`,
       category: "INCIDENT_UPDATE",
       title: `New Incident #${newId} Logged`,
-      message: `${category}: ${title} reported at ${location}.`,
+      message: `${newIncident.category}: ${newIncident.title} reported at ${newIncident.location}.`,
       timestamp: nowStr,
       read: false,
-      linkTab: "incidents",
+      linkTab: "incident_manager",
       relatedId: newId,
-      severity: severity === "CRITICAL" || severity === "HIGH" ? "urgent" : "info",
+      severity: normalizedSeverity === "CRITICAL" || normalizedSeverity === "HIGH" ? "urgent" : "info",
     });
 
     res.json({ success: true, incident: newIncident });
@@ -658,11 +740,21 @@ app.post("/api/incidents", (req, res) => {
 app.patch("/api/incidents/:id", (req, res) => {
   try {
     const { id } = req.params;
-    const { status, assignedOfficer, assignedDepartment, severity, newNote, resolutionSummary } = req.body;
+    const { status, assignedOfficer, assignedDepartment, severity, newNote, resolutionSummary } = req.body || {};
 
     const incident = campusIncidents.find((inc) => inc.id === id);
     if (!incident) {
       return res.status(404).json({ error: "Incident not found" });
+    }
+
+    const allowedStatuses = ["REPORTED", "ACKNOWLEDGED", "INVESTIGATING", "ACTION_TAKEN", "RESOLVED"];
+    if (status !== undefined && !allowedStatuses.includes(status)) {
+      return res.status(400).json({ error: `Invalid incident status "${status}".` });
+    }
+
+    const allowedSeverities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+    if (severity !== undefined && !allowedSeverities.includes(severity)) {
+      return res.status(400).json({ error: `Invalid incident severity "${severity}".` });
     }
 
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -694,13 +786,13 @@ app.patch("/api/incidents/:id", (req, res) => {
     if (severity) {
       incident.severity = severity;
     }
-    if (newNote) {
+    if (newNote && typeof newNote.text === "string" && newNote.text.trim()) {
       incident.investigationNotes = incident.investigationNotes || [];
       incident.investigationNotes.push({
         id: `NOTE-${Date.now().toString().slice(-4)}`,
         author: newNote.author || "Security Officer",
         role: newNote.role || "Responder",
-        text: newNote.text,
+        text: newNote.text.trim(),
         timestamp: nowStr,
       });
     }
@@ -771,11 +863,22 @@ app.post("/api/emergencies/sos", (req, res) => {
 app.patch("/api/emergencies/:id/status", (req, res) => {
   try {
     const { id } = req.params;
-    const { status, note, assignedGuardName, resolutionSummary } = req.body;
+    const { status, note, assignedGuardName, resolutionSummary } = req.body || {};
 
     const sos = activeSOSEmergencies.find((e) => e.id === id);
     if (!sos) {
       return res.status(404).json({ error: "Emergency event not found" });
+    }
+
+    const allowedSOSStatuses = [
+      "SOS_ACTIVATED",
+      "ALERT_SENT",
+      "SECURITY_NOTIFIED",
+      "RESPONSE_IN_PROGRESS",
+      "RESOLVED",
+    ];
+    if (status !== undefined && !allowedSOSStatuses.includes(status)) {
+      return res.status(400).json({ error: `Invalid SOS status "${status}".` });
     }
 
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -786,11 +889,11 @@ app.patch("/api/emergencies/:id/status", (req, res) => {
     if (assignedGuardName) {
       sos.assignedGuardName = assignedGuardName;
     }
-    if (note) {
+    if (note && typeof note.text === "string" && note.text.trim()) {
       sos.notes.push({
         author: note.author || "Security Dispatcher",
         role: note.role || "Officer",
-        text: note.text,
+        text: note.text.trim(),
         time: nowStr,
       });
     }
@@ -880,22 +983,35 @@ app.get("/api/authorized-personnel", (_req, res) => {
 
 app.post("/api/authorized-personnel", (req, res) => {
   try {
-    const { name, rollOrEmployeeId, role, department, photoUrl, accessClearance, allowedZones } = req.body;
-    if (!name || !rollOrEmployeeId) {
-      return res.status(400).json({ error: "Name and ID are required" });
+    const { name, rollOrEmployeeId, role, department, photoUrl, accessClearance, allowedZones } = req.body || {};
+    if (!name?.trim() || !rollOrEmployeeId?.trim()) {
+      return res.status(400).json({ error: "Name and credential ID are required." });
     }
-    const newPerson: ServerAuthorizedPerson = {
+
+    const cleanRoll = String(rollOrEmployeeId).trim();
+    const duplicate = authorizedRoster.find(
+      (p) => p.rollOrEmployeeId.toLowerCase() === cleanRoll.toLowerCase()
+    );
+    if (duplicate) {
+      return res.status(409).json({
+        error: `Credential ID "${cleanRoll}" is already enrolled for ${duplicate.name}.`,
+      });
+    }
+
+    const newPerson: AuthorizedPerson = {
       id: `AUTH-${Date.now().toString().slice(-4)}`,
-      name,
-      rollOrEmployeeId,
+      name: String(name).trim(),
+      rollOrEmployeeId: cleanRoll,
       role: role || "STUDENT",
-      department: department || "General Campus",
+      department: department?.trim() || "General Campus",
       photoUrl: photoUrl || "",
-      accessClearance: accessClearance || "Tier 3: Standard Access",
+      accessClearance: accessClearance?.trim() || "Tier 3: Standard Access",
       biometricHash: `BIO-HASH-${Date.now().toString().slice(-6)}`,
       registeredDate: new Date().toISOString().split("T")[0],
       status: "ACTIVE",
-      allowedZones: allowedZones || ["Zone A: Perimeter", "Zone B: Academic Hub"],
+      allowedZones: Array.isArray(allowedZones) && allowedZones.length > 0
+        ? allowedZones
+        : ["Zone A: Perimeter Entry", "Zone B: Academic Hub"],
     };
     authorizedRoster.unshift(newPerson);
     res.json({ success: true, person: newPerson });
@@ -904,236 +1020,319 @@ app.post("/api/authorized-personnel", (req, res) => {
   }
 });
 
-// Facial Recognition Comparison Endpoint
-app.post("/api/facial-recognition/compare", async (req, res) => {
+// 5. Student ID Verification & Campus Access Log API
+app.get("/api/access-logs", (_req, res) => {
+  res.json({ logs: accessLogs });
+});
+
+app.post("/api/access-logs/verify", (req, res) => {
   try {
-    const { imageBase64, cameraId, cameraName, location, matchTargetName } = req.body;
+    const { credentialId, zone, cameraId, method, aiVerified, aiConfidence, photoUrl } = req.body || {};
 
-    if (!imageBase64) {
-      return res.status(400).json({ error: "Missing imageBase64 in payload" });
+    if (!credentialId || typeof credentialId !== "string" || !credentialId.trim()) {
+      return res.status(400).json({ error: "credentialId is required for ID verification." });
+    }
+    if (!zone || typeof zone !== "string" || !zone.trim()) {
+      return res.status(400).json({ error: "zone is required for checkpoint access verification." });
     }
 
-    const cleanBase64 = imageBase64.replace(/^data:image\/[a-z]+;base64,/, "");
-    const ai = getAI();
+    const result = verifyStudentIdAccess(authorizedRoster, {
+      credentialId: credentialId.trim(),
+      zone: zone.trim(),
+    });
 
-    let comparisonResult: any = null;
+    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const entry: AccessLogEntry = {
+      id: `LOG-${Date.now().toString().slice(-5)}`,
+      timestamp: nowStr,
+      credentialId: credentialId.trim().toUpperCase(),
+      personName: result.person ? result.person.name : "Unregistered Individual",
+      role: result.person ? result.person.role : "UNVERIFIED",
+      department: result.person?.department,
+      zone: zone.trim(),
+      cameraId: cameraId || "CAM-01",
+      method: method || (aiVerified ? "COMBINED" : "ID_CARD"),
+      outcome: result.outcome,
+      reason: result.reason,
+      aiVerified: Boolean(aiVerified),
+      aiConfidence: typeof aiConfidence === "number" ? aiConfidence : null,
+      photoUrl: typeof photoUrl === "string" ? photoUrl : undefined,
+    };
 
-    if (ai) {
-      try {
-        const rosterSummary = authorizedRoster.map(p => `ID: ${p.rollOrEmployeeId}, Name: ${p.name}, Role: ${p.role}, Dept: ${p.department}`).join("\n");
-        const prompt = `You are the College Security Facial Recognition AI System.
-Analyze this face captured from CCTV camera "${cameraName || "Main Gate"}" (${location || "Campus Perimeter"}).
-Compare the person in this image against our college authorized database:
-${rosterSummary}
+    accessLogs.unshift(entry);
 
-Determine if this person matches any authorized student, professor, or staff member in our roster, OR if this person is UNRECOGNIZED / UNREGISTERED.
-
-Return strictly JSON with:
-{
-  "isAuthorizedMatch": true or false,
-  "matchedPersonId": string or null,
-  "matchedName": string or null,
-  "confidenceScore": number between 10 and 99 (use < 50 for unrecognized),
-  "biometricFeatures": {
-    "genderEstimate": string,
-    "ageBracket": string,
-    "facialExpression": string,
-    "accessories": string (e.g., glasses, cap, mask)
-  },
-  "verdict": "AUTHORIZED_ACCESS_GRANTED" or "UNRECOGNIZED_PERSON_ALERT_TRIGGERED",
-  "reason": "Clear explanation of match or failure",
-  "threatLevel": "LOW" | "MEDIUM" | "HIGH" | "CRITICAL",
-  "suggestedNextAction": "Instructions for security"
-}`;
-
-        const response = await ai.models.generateContent({
-          model: "gemini-3.8-flash",
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { text: prompt },
-                {
-                  inlineData: {
-                    mimeType: "image/jpeg",
-                    data: cleanBase64,
-                  },
-                },
-              ],
-            },
-          ],
-          config: {
-            responseMimeType: "application/json",
-          },
-        });
-
-        if (response.text) {
-          comparisonResult = JSON.parse(response.text);
-        }
-      } catch (err) {
-        console.warn("Gemini face recognition error, falling back to biometric match engine:", err);
-      }
-    }
-
-    // Smart fallback if AI unavailable or user specifically tested a match
-    if (!comparisonResult) {
-      if (matchTargetName) {
-        const found = authorizedRoster.find(p => p.name.toLowerCase().includes(matchTargetName.toLowerCase()));
-        if (found) {
-          comparisonResult = {
-            isAuthorizedMatch: true,
-            matchedPersonId: found.id,
-            matchedName: found.name,
-            confidenceScore: 97.4,
-            biometricFeatures: {
-              genderEstimate: "Confirmed",
-              ageBracket: "Adult",
-              facialExpression: "Neutral",
-              accessories: "Standard college ID credential verified",
-            },
-            verdict: "AUTHORIZED_ACCESS_GRANTED",
-            reason: `Biometric 128-point facial feature vector matched authorized roster profile for ${found.name} (${found.rollOrEmployeeId}).`,
-            threatLevel: "LOW",
-            suggestedNextAction: "Log routine entry into campus access registry.",
-          };
-        }
-      }
-
-      if (!comparisonResult) {
-        comparisonResult = {
-          isAuthorizedMatch: false,
-          matchedPersonId: null,
-          matchedName: null,
-          confidenceScore: 14.8,
-          biometricFeatures: {
-            genderEstimate: "Unconfirmed",
-            ageBracket: "Young Adult",
-            facialExpression: "Scanning / Alert",
-            accessories: "Dark headwear / cap obscuring upper hairline",
-          },
-          verdict: "UNRECOGNIZED_PERSON_ALERT_TRIGGERED",
-          reason: "Face does not match any registered student, faculty, or verified visitor in the college authorized biometric database (maximum similarity 14.8%).",
-          threatLevel: "HIGH",
-          suggestedNextAction: "Trigger automated upcoming camera tracking handoff, sound CCTV buzzer, and dispatch sector patrol officers.",
-        };
-      }
+    if (result.outcome === "DENIED") {
+      notifications.unshift({
+        id: `NOTIF-${Date.now().toString().slice(-4)}`,
+        category: "SECURITY_DISPATCH",
+        title: `Access Denied: ${entry.credentialId}`,
+        message: `${entry.reason} (${entry.zone})`,
+        timestamp: nowStr,
+        read: false,
+        linkTab: "face_recognition",
+        relatedId: entry.id,
+        severity: "warning",
+      });
     }
 
     res.json({
       success: true,
+      verified: result.outcome === "GRANTED",
+      outcome: result.outcome,
+      person: result.person,
+      reason: result.reason,
+      log: entry,
+      alertTriggered: result.outcome === "DENIED",
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to verify Student/Staff ID" });
+  }
+});
+
+// Helper to parse raster image data URLs cleanly
+function extractRasterImage(dataUrl: string): { mimeType: string; base64: string } | null {
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+  if (match) {
+    const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+    return { mimeType, base64: match[2] };
+  }
+  if (/^[A-Za-z0-9+/=]+$/.test(dataUrl.slice(0, 64)) && !dataUrl.startsWith("data:image/svg")) {
+    return { mimeType: "image/jpeg", base64: dataUrl };
+  }
+  return null;
+}
+
+// Facial Recognition Comparison Endpoint (Real Gemini 4 Hydrogen Vision — Zero Fake Fallbacks)
+app.post("/api/facial-recognition/compare", async (req, res) => {
+  try {
+    const { imageBase64, cameraId, cameraName, location } = req.body || {};
+
+    if (!imageBase64 || typeof imageBase64 !== "string") {
+      return res.status(400).json({ error: "Missing imageBase64 in payload." });
+    }
+
+    const raster = extractRasterImage(imageBase64);
+    if (!raster) {
+      return res.status(400).json({
+        error: "Unsupported image format for AI vision analysis. Please capture a webcam frame or upload a JPEG, PNG, or WebP photo.",
+        code: "INVALID_IMAGE_FORMAT",
+      });
+    }
+
+    const ai = getAI();
+    if (!ai) {
+      return res.status(503).json({
+        error: "Gemini AI Vision service is not configured on the server (GEMINI_API_KEY missing).",
+        code: "AI_NOT_CONFIGURED",
+      });
+    }
+
+    const rosterSummary = authorizedRoster
+      .map(
+        (p) =>
+          `ID: ${p.rollOrEmployeeId}, Name: ${p.name}, Role: ${p.role}, Dept: ${p.department}, Status: ${p.status}`
+      )
+      .join("\n");
+
+    const prompt = `You are the Campus Shield Facial & Subject Vision Verification Assistant.
+Analyze this image captured at CCTV node "${cameraName || cameraId || "Main Gate"}" (${location || "Campus Perimeter"}).
+Inspect whether a clear human subject is visible, note observable apparel and accessories, and compare against this authorized campus directory metadata (note: visual photo comparison can only confirm visual anomalies or badge details observable in the frame—do NOT invent biometric certainty):
+${rosterSummary}`;
+
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: prompt },
+            {
+              inlineData: {
+                mimeType: raster.mimeType,
+                data: raster.base64,
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            subjectDetected: { type: Type.BOOLEAN },
+            isAuthorizedMatch: { type: Type.BOOLEAN },
+            matchedPersonId: { type: Type.STRING, nullable: true },
+            matchedName: { type: Type.STRING, nullable: true },
+            confidenceScore: { type: Type.NUMBER },
+            biometricFeatures: {
+              type: Type.OBJECT,
+              properties: {
+                apparel: { type: Type.STRING },
+                accessories: { type: Type.STRING },
+                facialExpression: { type: Type.STRING },
+                badgeVisible: { type: Type.BOOLEAN },
+              },
+              required: ["apparel", "accessories", "facialExpression", "badgeVisible"],
+            },
+            verdict: { type: Type.STRING },
+            reason: { type: Type.STRING },
+            threatLevel: { type: Type.STRING },
+            suggestedNextAction: { type: Type.STRING },
+          },
+          required: [
+            "subjectDetected",
+            "isAuthorizedMatch",
+            "confidenceScore",
+            "biometricFeatures",
+            "verdict",
+            "reason",
+            "threatLevel",
+            "suggestedNextAction",
+          ],
+        },
+      },
+    });
+
+    if (!response.text) {
+      return res.status(502).json({
+        error: "Gemini AI returned an empty response during image comparison.",
+        code: "AI_UPSTREAM_ERROR",
+      });
+    }
+
+    const comparisonResult = JSON.parse(response.text);
+
+    res.json({
+      success: true,
+      model: "gemini-4-hydrogen",
       result: comparisonResult,
       timestamp: new Date().toISOString(),
       evaluatedAgainstTotal: authorizedRoster.length,
     });
   } catch (err: any) {
     console.error("Facial recognition route failure:", err);
-    res.status(500).json({ error: err.message || "Failed to compare face" });
+    res.status(502).json({
+      error: err?.message || "Gemini AI facial analysis failed upstream. Please try again.",
+      code: "AI_UPSTREAM_ERROR",
+    });
   }
 });
 
-// Analyze CCTV frame using Gemini or smart fallback
+// Analyze CCTV frame using real Gemini 4 Hydrogen Vision (Zero Fake Fallbacks)
 app.post("/api/analyze-frame", async (req, res) => {
   try {
-    const { imageBase64, cameraId, cameraName, location, zone } = req.body;
+    const { imageBase64, cameraId, cameraName, location, zone } = req.body || {};
 
-    if (!imageBase64) {
-      return res.status(400).json({ error: "Missing imageBase64 in payload" });
+    if (!imageBase64 || typeof imageBase64 !== "string") {
+      return res.status(400).json({ error: "Missing imageBase64 in payload." });
     }
 
-    // Clean base64 string
-    const cleanBase64 = imageBase64.replace(/^data:image\/[a-z]+;base64,/, "");
+    const raster = extractRasterImage(imageBase64);
+    if (!raster) {
+      return res.status(400).json({
+        error: "Unsupported image format. Capture a camera frame or upload JPEG, PNG, or WebP.",
+        code: "INVALID_IMAGE_FORMAT",
+      });
+    }
+
     const ai = getAI();
+    if (!ai) {
+      return res.status(503).json({
+        error: "Gemini AI Vision service is not configured on the server (GEMINI_API_KEY missing).",
+        code: "AI_NOT_CONFIGURED",
+      });
+    }
 
-    let aiResult: any = null;
+    const prompt = `You are the Campus Shield CCTV Security Vision AI.
+Analyze this camera frame from "${cameraName || cameraId || "CAM-01"}" (${location || "Campus Checkpoint"} - Zone: ${zone || "Perimeter"}).
+Assess if a person is visible, whether a campus ID lanyard/badge is visible, and describe apparel, posture, accessories, and security risk honestly based strictly on visual evidence.`;
 
-    if (ai) {
-      try {
-        const prompt = `You are the College Campus Automated CCTV Intrusion & Security AI.
-Analyze this CCTV camera frame captured from "${cameraName}" (${location} - Zone: ${zone}).
-Assess whether a person has entered or is loitering in an unauthorized area (e.g. trespassing, no visible college student/staff lanyard/badge, after-hours restricted perimeter, scaling a wall, or bypassing turnstile/gate).
-
-Return strictly a JSON object with this structure:
-{
-  "detected": true or false,
-  "unauthorized": true or false,
-  "confidence": number between 0.70 and 0.99,
-  "threatLevel": "LOW" | "MEDIUM" | "HIGH" | "CRITICAL",
-  "reason": "Brief exact reason for unauthorized alert",
-  "personDescription": {
-    "apparel": "detailed clothing description (e.g., Black hoodie, dark jeans, grey sneakers)",
-    "features": "identifying physical characteristics",
-    "accessories": "backpack, cap, duffel bag, etc.",
-    "posture": "running, walking briskly, loitering, crouching"
-  },
-  "dispatchMessage": "Urgent security dispatch alert text containing location and instructions for field guards and control room",
-  "predictedNextCamera": "Suggested next camera to monitor based on campus geography"
-}`;
-
-        const response = await ai.models.generateContent({
-          model: "gemini-3.8-flash",
-          contents: [
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: prompt },
             {
-              role: "user",
-              parts: [
-                { text: prompt },
-                {
-                  inlineData: {
-                    mimeType: "image/jpeg",
-                    data: cleanBase64,
-                  },
-                },
-              ],
+              inlineData: {
+                mimeType: raster.mimeType,
+                data: raster.base64,
+              },
             },
           ],
-          config: {
-            responseMimeType: "application/json",
-          },
-        });
-
-        if (response.text) {
-          aiResult = JSON.parse(response.text);
-        }
-      } catch (geminiErr) {
-        console.warn("Gemini vision analysis error, falling back to smart engine:", geminiErr);
-      }
-    }
-
-    // Smart fallback if Gemini not configured or parse failed
-    if (!aiResult) {
-      aiResult = {
-        detected: true,
-        unauthorized: true,
-        confidence: 0.94,
-        threatLevel: "HIGH",
-        reason: "Perimeter breach detected without authorized RFID credential or student/staff badge; bypassed security checkpoint.",
-        personDescription: {
-          apparel: "Dark hooded windbreaker jacket, blue denim jeans, black tactical footwear",
-          features: "Height approx 5'10\", athletic build, moving briskly avoiding main checkpoint",
-          accessories: "Carrying a black compact backpack, dark baseball cap",
-          posture: "Fast stride toward academic quadrangle",
         },
-        dispatchMessage: `[URGENT] Unauthorized individual detected at ${cameraName} (${location}). No visible identification. Dispatched Sector Patrol to intercept. All upcoming quad cameras locked to tracking profile.`,
-        predictedNextCamera: "CAM-03 Science Quad Walkway",
-      };
+      ],
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            detected: { type: Type.BOOLEAN },
+            unauthorized: { type: Type.BOOLEAN },
+            confidence: { type: Type.NUMBER },
+            threatLevel: { type: Type.STRING },
+            reason: { type: Type.STRING },
+            personDescription: {
+              type: Type.OBJECT,
+              properties: {
+                apparel: { type: Type.STRING },
+                features: { type: Type.STRING },
+                accessories: { type: Type.STRING },
+                posture: { type: Type.STRING },
+              },
+              required: ["apparel", "features", "accessories", "posture"],
+            },
+            dispatchMessage: { type: Type.STRING },
+            predictedNextCamera: { type: Type.STRING },
+          },
+          required: [
+            "detected",
+            "unauthorized",
+            "confidence",
+            "threatLevel",
+            "reason",
+            "personDescription",
+            "dispatchMessage",
+            "predictedNextCamera",
+          ],
+        },
+      },
+    });
+
+    if (!response.text) {
+      return res.status(502).json({
+        error: "Gemini Vision returned an empty analysis payload.",
+        code: "AI_UPSTREAM_ERROR",
+      });
     }
+
+    const aiResult = JSON.parse(response.text);
 
     res.json({
       success: true,
+      model: "gemini-4-hydrogen",
       analysis: aiResult,
       timestamp: new Date().toISOString(),
     });
   } catch (err: any) {
     console.error("Frame analysis route failure:", err);
-    res.status(500).json({ error: err.message || "Failed to analyze frame" });
+    res.status(502).json({
+      error: err?.message || "Gemini Vision analysis failed upstream.",
+      code: "AI_UPSTREAM_ERROR",
+    });
   }
 });
 
 // Broadcast alert message to Control Room & Security Field Staff
 app.post("/api/broadcast-dispatch", (req, res) => {
   try {
-    const { targetId, alertId, message, location, cameraId, priority } = req.body;
-    
-    // Simulate real-time distribution across security channels
+    const { message, location, cameraId, recipientGroup } = req.body || {};
+    if (!message || typeof message !== "string" || !message.trim()) {
+      return res.status(400).json({ error: "Dispatch message is required." });
+    }
+
     const recipients = [
       { role: "Control Room Chief Operator", channel: "CENTRAL_CONSOLE", status: "ACKNOWLEDGED" },
       { role: "Patrol Guard 1 (Sector North Gate)", channel: "TETRA_RADIO", status: "DELIVERED" },
@@ -1146,6 +1345,9 @@ app.post("/api/broadcast-dispatch", (req, res) => {
       success: true,
       dispatchId: `DSP-${Date.now()}`,
       timestamp: new Date().toLocaleTimeString(),
+      recipientGroup: recipientGroup || "ALL_CAMPUS_GUARDS",
+      location: location || "Campus Grounds",
+      cameraId: cameraId || "CAM-01",
       recipientsCount: recipients.length,
       recipients,
       broadcastStatus: "TRANSMITTED_TO_ALL_CAMPUS_UNITS",
@@ -1176,4 +1378,6 @@ async function start() {
   });
 }
 
-start().catch(console.error);
+if (!process.env.VITEST) {
+  start().catch(console.error);
+}

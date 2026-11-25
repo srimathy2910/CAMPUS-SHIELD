@@ -33,9 +33,9 @@ npx vitest
 
 ## 2. Test Cases & Coverage
 
-The test suite consists of **23 automated tests across 2 test files**, covering security operations, state machines, algorithmic camera handoffs, biometric matching, and fault tolerance.
+The test suite consists of **41 automated tests across 3 test files**, covering security operations, state machines, Student ID zone verification, verified timestamp analytics, REST API validation, and fault tolerance.
 
-### Suite 1: Security Core & Incident Lifecycle (`tests/securityCore.test.ts`)
+### Suite 1: Security Core & Incident Lifecycle (`tests/securityCore.test.ts` — 28 tests)
 
 | Test Category | Test Case Description | Verified Behavior |
 | :--- | :--- | :--- |
@@ -60,13 +60,36 @@ The test suite consists of **23 automated tests across 2 test files**, covering 
 | **Biometric Authentication** | `handles empty or whitespace inputs gracefully` | Edge case safety check returning zero confidence. |
 | **Operational Metrics** | `calculates accurate operational totals and resolution rate` | Validates counting logic and resolution percentage formula. |
 | **Operational Metrics** | `handles zero incidents without division by zero errors` | Edge case verification with empty arrays. |
+| **Student ID Checkpoint** | `grants access when active credential matches and target zone is permitted` | Verifies deterministic `GRANTED` access verdict. |
+| **Student ID Checkpoint** | `denies access when credential ID is unregistered` | Rejects unknown credentials safely. |
+| **Student ID Checkpoint** | `denies access when badge status is EXPIRED` | Blocks expired temporary visitor passes (`VIS-TMP-309`). |
+| **Student ID Checkpoint** | `denies access when active student enters an unauthorized executive zone` | Enforces zone-level clearance boundaries. |
+| **Student ID Checkpoint** | `rejects blank credential ID input safely` | Input guard returning `DENIED`. |
+| **Verified Analytics** | `computes exact average resolution minutes from real REPORTED -> RESOLVED timestamps` | Calculates genuine SLA average duration. |
+| **Verified Analytics** | `returns null avgResolutionMinutes instead of fabricated constants when no resolved timestamps exist` | Prevents hardcoded placeholder metrics. |
 
-### Suite 2: Error Boundary & Fault Isolation (`tests/errorBoundary.test.ts`)
+### Suite 2: Error Boundary & Fault Isolation (`tests/errorBoundary.test.ts` — 2 tests)
 
 | Test Category | Test Case Description | Verified Behavior |
 | :--- | :--- | :--- |
 | **Fault Isolation** | `generates a masked audit error ID on intercepted error` | Asserts `hasError: true` and verifies `ERR-SEC-...` code format. |
 | **Fault Isolation** | `produces unique diagnostic error IDs across distinct failures` | Ensures each crash generates an isolated reference code for audit trails. |
+
+### Suite 3: Express REST API Validation & Persistence (`tests/apiRoutes.test.ts` — 11 tests)
+
+| Test Category | Test Case Description | Verified Behavior |
+| :--- | :--- | :--- |
+| **Health Probe** | `GET /api/health returns service status and timestamp` | Confirms Express router availability. |
+| **Incident API** | `rejects incomplete incident submission with HTTP 400` | Enforces required fields (`title`, `category`, `description`, `location`). |
+| **Incident API** | `creates and retrieves a valid campus incident, then blocks invalid status enum with 400` | Verifies persistence and enum validation. |
+| **Incident API** | `returns 404 when patching a non-existent incident ID` | Confirms missing-record guard. |
+| **SOS API** | `creates a real SOS event and enforces valid status lifecycle` | Tests `POST /api/emergencies/sos` and `PATCH /api/emergencies/:id/status`. |
+| **Access Log API** | `rejects verification request missing credentialId or zone with 400` | Enforces required checkpoint inputs. |
+| **Access Log API** | `grants active student in authorized Zone A and records audit log entry` | Tests `POST /api/access-logs/verify` & `GET /api/access-logs`. |
+| **Access Log API** | `denies expired visitor badge VIS-TMP-309 and out-of-zone student access` | Verifies rule enforcement and audit logging. |
+| **Personnel Roster API** | `prevents duplicate roll ID registration with HTTP 409` | Enforces unique `rollOrEmployeeId` constraint. |
+| **Gemini Vision Guard** | `rejects SVG/non-raster images with HTTP 400 INVALID_IMAGE_FORMAT` | Blocks non-raster payloads cleanly. |
+| **Gemini Vision Guard** | `returns HTTP 503 AI_NOT_CONFIGURED instead of fake AI output when GEMINI_API_KEY is unset` | Confirms zero simulated fallbacks when AI credentials are absent. |
 
 ---
 
@@ -296,20 +319,19 @@ All server endpoints are implemented in `server.ts` running Express.js on port 3
 
 ---
 
-### 10. Biometric Identity Roster & Facial Recognition Comparison
+### 10. Biometric Identity Roster, Student ID Checkpoint & Gemini Vision
 - **GET `/api/authorized-personnel`**: Returns the list of registered campus individuals.
-- **POST `/api/authorized-personnel`**: Enrolls a new authorized person with biometric hash and access tiers.
+- **POST `/api/authorized-personnel`**: Enrolls a new authorized person with biometric hash and access zones. Returns `409 Conflict` on duplicate `rollOrEmployeeId`.
+- **GET `/api/access-logs`**: Returns chronological campus checkpoint entry/denial audit log records (`AccessLogEntry[]`).
+- **POST `/api/access-logs/verify`**:
+  - **Body**: `{ "credentialId": "STU-CS-2024-041", "zone": "Zone A: Perimeter Entry", "cameraId": "CAM-01", "aiVerified": false, "aiConfidence": null }`
+  - **Purpose**: Performs deterministic verification against `authorizedRoster` (checking badge existence, `ACTIVE` status, and zone authorization) and logs an immutable `AccessLogEntry` (`GRANTED` or `DENIED`). Returns `400` if `credentialId` or `zone` is missing.
 - **POST `/api/facial-recognition/compare`**:
-  - **Body**:
-    ```json
-    {
-      "imageBase64": "data:image/jpeg;base64,...",
-      "cameraId": "CAM-01",
-      "cameraName": "Main Gate CCTV",
-      "location": "North Perimeter Entry"
-    }
-    ```
-  - **Purpose**: Compares camera frame against the authorized roster using Gemini AI or heuristic matching. Returns `isAuthorized`, `personDetails`, `confidenceScore`, and flags unauthorized intrusions for security dispatch.
+  - **Body**: `{ "imageBase64": "data:image/jpeg;base64,...", "cameraId": "CAM-01", "cameraName": "Main Gate CCTV", "location": "North Perimeter Entry" }`
+  - **Purpose**: Runs structured **Gemini Vision (`gemini-4-hydrogen`)** inspection on uploaded/captured raster frames (`JPEG`/`PNG`/`WebP`) against roster context. Returns `400 INVALID_IMAGE_FORMAT` for non-raster payloads, `503 AI_NOT_CONFIGURED` if `GEMINI_API_KEY` is missing, and `502 AI_UPSTREAM_ERROR` if upstream inference fails.
+- **POST `/api/analyze-frame`**:
+  - **Body**: `{ "imageBase64": "data:image/jpeg;base64,...", "cameraId": "CAM-01", "cameraName": "Main Gate Alpha Checkpoint", "location": "...", "zone": "Zone A: Perimeter Entry" }`
+  - **Purpose**: Analyzes live webcam or uploaded CCTV frames using **Gemini Vision (`gemini-4-hydrogen`)** for unauthorized entry indicators. Returns `400 INVALID_IMAGE_FORMAT`, `503 AI_NOT_CONFIGURED`, or `502 AI_UPSTREAM_ERROR` on failure (no simulated fallbacks).
 
 ---
 
@@ -377,20 +399,39 @@ Real-time distress event generated when a user triggers the emergency button.
 ---
 
 ### 4. `AuthorizedPerson`
-Roster of authorized campus students, faculty, and personnel for biometric matching.
+Roster of authorized campus students, faculty, and personnel for biometric & ID verification.
 
 | Field Name | Data Type | Requirement | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `string` | **Primary Key** | Enrolled record ID (e.g. `AUTH-001`). |
 | `name` | `string` | Required | Full legal name. |
-| `rollOrEmployeeId` | `string` | Required | Student Roll Number or Staff Employee ID. |
+| `rollOrEmployeeId` | `string` | Required | Unique Student Roll Number, Staff Employee ID, or Visitor Pass ID. |
 | `role` | `string` | Required | `STUDENT`, `FACULTY`, `ADMIN_STAFF`, `SECURITY`, or `REGISTERED_VISITOR`. |
 | `department` | `string` | Required | Academic or operational department. |
-| `accessLevel` | `string` | Required | Clearance tier (`LEVEL_1` through `LEVEL_3`). |
-| `photoUrl` | `string` | Required | Registered biometric facial template card. |
-| `isAuthorized` | `boolean` | Required | Authorization flag (default: `true`). |
-| `biometricHash` | `string` | Optional | Cryptographic reference hash of biometric landmarks. |
-| `allowedZones` | `string[]` | Optional | Permitted campus security sectors. |
+| `accessClearance` | `string` | Required | Clearance tier description (e.g. `Tier 1: Full Campus 24/7 Access`). |
+| `photoUrl` | `string` | Required | Registered avatar or photo URI. |
+| `status` | `string` | Required | Credential status: `ACTIVE`, `SUSPENDED`, or `EXPIRED`. |
+| `biometricHash` | `string` | Required | Cryptographic reference hash of biometric landmarks. |
+| `registeredDate` | `string` | Required | ISO date string of registration. |
+| `allowedZones` | `string[]` | Required | Permitted campus security sectors verified at checkpoints. |
+
+### 4b. `AccessLogEntry`
+Audit log entry recorded whenever a Student/Staff ID or combined AI checkpoint scan executes.
+
+| Field Name | Data Type | Requirement | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `string` | **Primary Key** | Unique audit log ID (e.g. `LOG-9001`). |
+| `timestamp` | `string` | Required | Formatted verification timestamp. |
+| `credentialId` | `string` | Required | Verified badge or roll number ID. |
+| `personName` | `string` | Required | Resolved individual name or `Unregistered Subject`. |
+| `role` | `string` | Required | Directory role or `UNVERIFIED`. |
+| `zone` | `string` | Required | Target security zone requested. |
+| `cameraId` | `string` | Required | Checkpoint CCTV node ID. |
+| `method` | `string` | Required | Enum: `ID_CARD`, `AI_VISION`, `COMBINED`. |
+| `outcome` | `string` | Required | Enum: `GRANTED`, `DENIED`. |
+| `reason` | `string` | Required | Explicit verification outcome rationale. |
+| `aiVerified` | `boolean` | Optional | Indicates whether Gemini Vision cross-checked the entry. |
+| `aiConfidence` | `number \| null` | Optional | Confidence score reported by AI vision if invoked. |
 
 ---
 

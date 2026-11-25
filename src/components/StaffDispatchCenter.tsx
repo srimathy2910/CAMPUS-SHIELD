@@ -4,15 +4,15 @@ import {
   Send,
   MapPin,
   CheckCheck,
-  ShieldAlert,
-  UserCheck,
   Users,
-  Camera,
-  Volume2,
   Clock,
-  Sparkles,
 } from "lucide-react";
-import { DispatchMessage, SecurityStaff, IntrusionIncident, CCTVCamera } from "../types";
+import {
+  DispatchMessage,
+  SecurityStaff,
+  IntrusionIncident,
+  CCTVCamera,
+} from "../types";
 import { soundService } from "../services/audioAlarm";
 
 interface StaffDispatchCenterProps {
@@ -27,13 +27,14 @@ interface StaffDispatchCenterProps {
 export const StaffDispatchCenter: React.FC<StaffDispatchCenterProps> = ({
   dispatches,
   securityStaff,
-  incident,
   currentCamera,
   onSendBroadcast,
   onDispatchOfficer,
 }) => {
   const [inputText, setInputText] = React.useState("");
-  const [selectedRecipient, setSelectedRecipient] = React.useState("ALL_CAMPUS_GUARDS");
+  const [selectedRecipient, setSelectedRecipient] = React.useState(
+    "ALL_CAMPUS_GUARDS"
+  );
 
   const handleBroadcast = (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,152 +46,153 @@ export const StaffDispatchCenter: React.FC<StaffDispatchCenterProps> = ({
 
   const handleQuickOrder = (order: string) => {
     soundService.playRadioChirp();
-    const fullOrder = `[TACTICAL DIRECTIVE] ${order} at ${currentCamera.name} (${currentCamera.locationDescription}). Suspect photo attached.`;
+    const fullOrder = `[TACTICAL DIRECTIVE] ${order} at ${currentCamera.name} (${currentCamera.locationDescription}).`;
     onSendBroadcast(fullOrder, selectedRecipient);
   };
 
   return (
     <div className="space-y-6">
       {/* Header Bar */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-indigo-400">
-            <Radio className="w-5 h-5 animate-pulse" />
+          <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-400">
+            <Radio className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white font-mono">
-                SECURITY FIELD STAFF & CONTROL ROOM DISPATCH CENTER
-              </h3>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700">
-                TETRA RADIO & SMS SYNC ACTIVE
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Security Staff &amp; Patrol Dispatch Center
+              </h2>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold">
+                RADIO DISPATCH ONLINE
               </span>
             </div>
-            <p className="text-xs text-slate-400 font-sans mt-0.5">
-              Live automated alerts and tactical dispatch messages with exact CCTV coordinates delivered to guards.
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+              Send targeted directives with live CCTV camera coordinates to field patrol units.
             </p>
           </div>
         </div>
 
-        {/* Live location badge from active camera */}
-        <div className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2 text-xs font-mono">
-          <MapPin className="w-4 h-4 text-cyan-400" />
+        <div className="px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center gap-2 text-xs font-mono">
+          <MapPin className="w-4 h-4 text-blue-700 dark:text-blue-400" />
           <div>
-            <div className="text-[10px] text-slate-500">CURRENT TARGET CCTV LOCATION:</div>
-            <div className="text-white font-bold">{currentCamera.name}</div>
+            <div className="text-[10px] text-slate-500">ACTIVE CCTV TARGET</div>
+            <div className="text-slate-900 dark:text-white font-bold">
+              {currentCamera.name}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Main Grid: Live Dispatch Stream (Left 7 cols) + On-Duty Staff & Quick Broadcast (Right 5 cols) */}
+      {/* Main Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Messages Sent to Security & Staff (7 cols) */}
-        <div className="lg:col-span-7 space-y-4">
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
+        {/* Left: Dispatch Feed */}
+        <div className="lg:col-span-7">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
-                <Radio className="w-4 h-4 text-indigo-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-200 font-mono">
-                  STAFF DISPATCH MESSAGE TRANSMISSION FEED
+                <Radio className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 font-mono">
+                  Dispatch Transmission Feed
                 </span>
               </div>
-              <span className="text-[10px] font-mono text-slate-400">
-                {dispatches.length} ALERTS DELIVERED
+              <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                {dispatches.length} DISPATCHES
               </span>
             </div>
 
-            {/* Dispatches List */}
-            <div className="space-y-3 max-h-[580px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-800">
-              {dispatches.map((msg) => (
-                <div
-                  key={msg.id}
-                  className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5 shadow-md"
-                >
-                  {/* Message Top Meta */}
-                  <div className="flex items-center justify-between flex-wrap gap-2 text-[11px] font-mono">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-indigo-950/80 text-indigo-300 border border-indigo-800/80 font-bold">
-                        {msg.channel.replace("_", " ")}
-                      </span>
-                      <span className="text-white font-semibold">{msg.sender}</span>
-                      <span className="text-slate-500">➔</span>
-                      <span className="text-slate-300">{msg.recipientGroup}</span>
-                    </div>
-                    <span className="text-slate-400 flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {msg.timestamp}
-                    </span>
-                  </div>
-
-                  {/* Attached CCTV Location Banner */}
-                  <div className="px-2.5 py-1.5 rounded-lg bg-cyan-950/40 border border-cyan-800/50 flex items-center justify-between text-xs font-mono">
-                    <div className="flex items-center gap-1.5 text-cyan-300">
-                      <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span className="font-bold">{msg.cameraName}</span>
-                      <span className="text-cyan-400/70 text-[11px]">({msg.location})</span>
-                    </div>
-                    <span className="text-[10px] text-cyan-400 uppercase font-bold">CCTV SOURCE</span>
-                  </div>
-
-                  {/* Message Content & Suspect Snapshot Thumbnail */}
-                  <div className="flex gap-3 items-start">
-                    {msg.photoUrl && (
-                      <div className="w-16 h-16 rounded-lg bg-black overflow-hidden shrink-0 border border-rose-600/60 shadow-sm relative group">
-                        <img
-                          src={msg.photoUrl}
-                          alt="Suspect thumbnail"
-                          className="w-full h-full object-cover"
-                        />
-                        <span className="absolute bottom-0 inset-x-0 bg-rose-950 text-[8px] font-mono text-center text-rose-200 font-bold">
-                          PHOTO
+            <div className="space-y-3 max-h-[520px] overflow-y-auto cs-scroll pr-1">
+              {dispatches.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+                  No radio dispatches recorded in this session yet. Use the broadcast form below or a quick directive button.
+                </div>
+              ) : (
+                dispatches.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between flex-wrap gap-2 text-[11px] font-mono">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold">
+                          {msg.channel.replace(/_/g, " ")}
+                        </span>
+                        <span className="text-slate-900 dark:text-white font-semibold">
+                          {msg.sender}
+                        </span>
+                        <span className="text-slate-400">-&gt;</span>
+                        <span className="text-slate-600 dark:text-slate-300">
+                          {msg.recipientGroup}
                         </span>
                       </div>
-                    )}
-                    <p className="text-xs text-slate-200 font-sans leading-relaxed flex-1">
-                      {msg.content}
-                    </p>
-                  </div>
-
-                  {/* Delivery Receipts / Replies */}
-                  <div className="pt-2 border-t border-slate-900 flex items-center justify-between text-[10px] font-mono text-slate-400">
-                    <div className="flex items-center gap-1 text-emerald-400">
-                      <CheckCheck className="w-3.5 h-3.5" />
-                      <span>Transmitted to {msg.deliveredToCount} On-Duty Units (Receipt Confirmed)</span>
+                      <span className="text-slate-500 flex items-center gap-1 tabular-nums">
+                        <Clock className="w-3 h-3" />
+                        {msg.timestamp}
+                      </span>
                     </div>
-                    <span className="text-slate-500">ID: {msg.id}</span>
-                  </div>
 
-                  {/* Guard Radio Responses (if any) */}
-                  {msg.replies && msg.replies.length > 0 && (
-                    <div className="space-y-1.5 pt-1 pl-3 border-l-2 border-slate-800 mt-2">
-                      {msg.replies.map((reply, rIdx) => (
-                        <div key={rIdx} className="text-[11px] font-mono bg-slate-900/70 p-2 rounded">
-                          <div className="flex items-center justify-between text-indigo-300 font-semibold">
-                            <span>📻 {reply.author} ({reply.role})</span>
-                            <span className="text-slate-500 text-[10px]">{reply.time}</span>
-                          </div>
-                          <p className="text-slate-300 font-sans text-xs mt-0.5">{reply.text}</p>
+                    <div className="px-2.5 py-1.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 flex items-center justify-between text-xs font-mono">
+                      <div className="flex items-center gap-1.5 text-blue-800 dark:text-blue-300 min-w-0">
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span className="font-bold truncate">
+                          {msg.cameraName}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-blue-700 dark:text-blue-400 uppercase font-bold shrink-0">
+                        {msg.cameraId}
+                      </span>
+                    </div>
+
+                    <div className="flex gap-3 items-start">
+                      {msg.photoUrl && (
+                        <div className="w-16 h-16 rounded-lg bg-slate-950 overflow-hidden shrink-0 border border-rose-300 dark:border-rose-700">
+                          <img
+                            src={msg.photoUrl}
+                            alt="Captured frame"
+                            className="w-full h-full object-cover"
+                          />
                         </div>
-                      ))}
+                      )}
+                      <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed flex-1">
+                        {msg.content}
+                      </p>
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-500">
+                      <div className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>
+                          Delivered to {msg.deliveredToCount} patrol units
+                        </span>
+                      </div>
+                      <span>ID: {msg.id}</span>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
 
-            {/* Manual Dispatch Form */}
-            <form onSubmit={handleBroadcast} className="space-y-2 pt-2 border-t border-slate-800">
-              <div className="flex items-center justify-between text-[11px] font-mono">
-                <span className="text-slate-400">TRANSMIT CUSTOM MESSAGE TO GUARDS & CONTROL ROOM:</span>
+            <form
+              onSubmit={handleBroadcast}
+              className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                <span className="font-mono text-slate-600 dark:text-slate-400">
+                  DISPATCH RECIPIENT:
+                </span>
                 <select
                   value={selectedRecipient}
                   onChange={(e) => setSelectedRecipient(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-indigo-300 focus:outline-none"
+                  className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1 text-xs font-mono text-blue-700 dark:text-blue-300"
                 >
-                  <option value="ALL_CAMPUS_GUARDS">All On-Duty Guards & Control Room</option>
-                  <option value="SECTOR_1_ALPHA">Sector 1 (Main Gate & Quad)</option>
-                  <option value="SECTOR_2_BRAVO">Sector 2 (Library & Admin)</option>
-                  <option value="QRT_MOBILE">Quick Reaction Team (QRT Mobile)</option>
+                  <option value="ALL_CAMPUS_GUARDS">All On-Duty Guards</option>
+                  <option value="SECTOR_1_ALPHA">
+                    Sector 1 (Main Gate &amp; Quad)
+                  </option>
+                  <option value="SECTOR_2_BRAVO">
+                    Sector 2 (Library &amp; Admin)
+                  </option>
+                  <option value="QRT_MOBILE">Quick Reaction Team</option>
                 </select>
               </div>
 
@@ -199,12 +201,12 @@ export const StaffDispatchCenter: React.FC<StaffDispatchCenterProps> = ({
                   type="text"
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
-                  placeholder="Enter message to security staff... (CCTV location automatically appended)"
-                  className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-sans"
+                  placeholder="Enter radio dispatch message..."
+                  className="flex-1 px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold font-mono transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold font-mono transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>BROADCAST</span>
@@ -214,63 +216,93 @@ export const StaffDispatchCenter: React.FC<StaffDispatchCenterProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Active On-Duty Personnel & Quick Directive Buttons (5 cols) */}
+        {/* Right: Quick Directives & Staff Units */}
         <div className="lg:col-span-5 space-y-4">
-          {/* Quick Directives */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-200 font-mono">
-                1-CLICK TACTICAL DIRECTIVES
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 font-mono">
+                Quick Tactical Directives
               </span>
-              <span className="text-[10px] font-mono text-slate-400">AUTO-ATTACHES CCTV LOCATION</span>
+              <span className="text-[10px] font-mono text-slate-500">
+                ATTACHES CAM LOCATION
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
-                onClick={() => handleQuickOrder("Intercept and verify credentials immediately.")}
-                className="p-2.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left text-xs font-mono text-slate-200 transition-all hover:border-indigo-500"
+                onClick={() =>
+                  handleQuickOrder(
+                    "Intercept and verify credentials immediately."
+                  )
+                }
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200 dark:border-slate-800 text-left text-xs font-mono transition-all cursor-pointer"
               >
-                <div className="font-bold text-indigo-400">INTERCEPT TARGET</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">Direct guards to current CCTV zone</div>
+                <div className="font-bold text-blue-700 dark:text-blue-400">
+                  INTERCEPT TARGET
+                </div>
+                <div className="text-[11px] font-sans text-slate-600 dark:text-slate-400 mt-0.5">
+                  Send nearest guard to camera zone
+                </div>
               </button>
 
               <button
-                onClick={() => handleQuickOrder("Close corridor perimeter gates. Contain suspect in zone.")}
-                className="p-2.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left text-xs font-mono text-slate-200 transition-all hover:border-indigo-500"
+                onClick={() =>
+                  handleQuickOrder(
+                    "Close corridor perimeter gates and contain sector."
+                  )
+                }
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 hover:bg-amber-50 dark:hover:bg-amber-950/30 border border-slate-200 dark:border-slate-800 text-left text-xs font-mono transition-all cursor-pointer"
               >
-                <div className="font-bold text-amber-400">CONTAIN ZONE</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">Seal perimeter exits around camera</div>
+                <div className="font-bold text-amber-600 dark:text-amber-400">
+                  CONTAIN ZONE
+                </div>
+                <div className="text-[11px] font-sans text-slate-600 dark:text-slate-400 mt-0.5">
+                  Seal exits around sector
+                </div>
               </button>
 
               <button
-                onClick={() => handleQuickOrder("Maintain visual distance and shadow suspect. Await backup.")}
-                className="p-2.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left text-xs font-mono text-slate-200 transition-all hover:border-indigo-500"
+                onClick={() =>
+                  handleQuickOrder(
+                    "Maintain visual distance and monitor movement."
+                  )
+                }
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200 dark:border-slate-800 text-left text-xs font-mono transition-all cursor-pointer"
               >
-                <div className="font-bold text-cyan-400">SHADOW SUSPECT</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">Observe from safe perimeter</div>
+                <div className="font-bold text-blue-700 dark:text-blue-400">
+                  SHADOW SUBJECT
+                </div>
+                <div className="text-[11px] font-sans text-slate-600 dark:text-slate-400 mt-0.5">
+                  Observe from safe perimeter
+                </div>
               </button>
 
               <button
-                onClick={() => handleQuickOrder("Target apprehended and secured. Proceed to Control Base.")}
-                className="p-2.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left text-xs font-mono text-slate-200 transition-all hover:border-indigo-500"
+                onClick={() =>
+                  handleQuickOrder("Situation secured. Stand down alert.")
+                }
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-slate-200 dark:border-slate-800 text-left text-xs font-mono transition-all cursor-pointer"
               >
-                <div className="font-bold text-emerald-400">APPREHENDED</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">Clear alert and log incident</div>
+                <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                  ALL CLEAR
+                </div>
+                <div className="text-[11px] font-sans text-slate-600 dark:text-slate-400 mt-0.5">
+                  Close active sweep
+                </div>
               </button>
             </div>
           </div>
 
-          {/* Active Security Staff Roster */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-cyan-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-200 font-mono">
-                  ACTIVE ON-DUTY SECURITY UNITS
+                <Users className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 font-mono">
+                  On-Duty Patrol Units
                 </span>
               </div>
-              <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-800">
-                4/4 ONLINE
+              <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800 font-bold tabular-nums">
+                {securityStaff.length} ONLINE
               </span>
             </div>
 
@@ -278,39 +310,43 @@ export const StaffDispatchCenter: React.FC<StaffDispatchCenterProps> = ({
               {securityStaff.map((staff) => (
                 <div
                   key={staff.id}
-                  className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs font-mono"
+                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 text-xs"
                 >
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                      <span className="font-bold text-white truncate">{staff.name}</span>
-                      <span className="text-[10px] text-slate-500">({staff.badgeNumber})</span>
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                      <span className="font-bold text-slate-900 dark:text-white truncate">
+                        {staff.name}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        ({staff.badgeNumber})
+                      </span>
                     </div>
-                    <div className="text-[11px] text-slate-400 font-sans truncate">{staff.role}</div>
-                    <div className="text-[10px] text-slate-500 flex items-center gap-2">
-                      <span>{staff.sector}</span>
-                      <span>•</span>
-                      <span>{staff.radioFrequency}</span>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                      {staff.role}
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-500">
+                      {staff.sector} • {staff.radioFrequency}
                     </div>
                   </div>
 
                   <div className="flex flex-col items-end gap-1.5 shrink-0">
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
                         staff.status === "INTERCEPTING"
-                          ? "bg-rose-950 text-rose-300 border border-rose-800 animate-pulse"
+                          ? "bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
                           : staff.status === "DISPATCHED"
-                          ? "bg-amber-950 text-amber-300 border border-amber-800"
-                          : "bg-slate-900 text-slate-300 border border-slate-800"
+                          ? "bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
+                          : "bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
                       }`}
                     >
-                      {staff.status.replace("_", " ")}
+                      {staff.status.replace(/_/g, " ")}
                     </span>
                     <button
                       onClick={() => onDispatchOfficer(staff.id)}
-                      className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold underline"
+                      className="text-[11px] font-mono text-blue-700 dark:text-blue-400 hover:underline font-semibold cursor-pointer"
                     >
-                      Dispatch Specifically
+                      Dispatch Unit
                     </button>
                   </div>
                 </div>
